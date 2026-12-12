@@ -36,13 +36,17 @@ const API = "https://data.jsdelivr.com/v1/packages/npm/@wfcd/items";
 const CDN = "https://cdn.jsdelivr.net/npm/@wfcd/items";
 const HEADERS = { Accept: "application/json", "Accept-Encoding": "gzip, deflate, br" };
 const RELEASE_AGE_MS = 24 * 60 * 60 * 1000;
+const RELEASE_SETTLE_MS = 6 * 60 * 60 * 1000;
 const RAW_MAX_BYTES = 32 * 1024 * 1024;
+
+type CategoryEntries = Partial<Record<WfcdFeedCategory, { hash: string; count: number }>>;
 
 interface FeedIndex {
   version: string | null;
   seenAt: number | null;
-  pending: { version: string; seenAt: number } | null;
-  categories: Partial<Record<WfcdFeedCategory, { hash: string; count: number }>>;
+  pending: { version: string; seenAt: number; since: number; staged?: CategoryEntries } | null;
+  failed?: { version: string; reason: string };
+  categories: CategoryEntries;
 }
 
 type Listing = Record<WfcdFeedCategory, { hash: string; size: number }>;
@@ -114,6 +118,27 @@ function removeCacheFile(file: string): void {
   }
 }
 
+function categoryEntry(category: WfcdFeedCategory, raw: unknown) {
+  const { hash, count } = asRecord(raw) ?? {};
+  const { min, max } = WFCD_FEED_ROW_LIMITS[category];
+  if (
+    validHash(hash) &&
+    typeof count === "number" &&
+    Number.isInteger(count) &&
+    count >= min &&
+    count <= max
+  )
+    return { hash, count };
+}
+
+function removeUnusedFiles(entries: CategoryEntries | undefined, ...retained: CategoryEntries[]) {
+  for (const category of WFCD_FEED_CATEGORIES) {
+    const entry = entries?.[category];
+    if (entry && !retained.some((keep) => keep[category]?.hash === entry.hash))
+      removeCacheFile(categoryFile(category, entry.hash));
+  }
+}
+
 export function applyCachedWfcdCategories(): void {
   index = { version: null, seenAt: null, pending: null, categories: {} };
   const file = userDataPath(CACHE, "index.json");
@@ -123,25 +148,31 @@ export function applyCachedWfcdCategories(): void {
     const entries = asRecord(doc?.categories);
     if (!doc || !entries) throw new Error("Missing WFCD categories");
     const pending = asRecord(doc.pending);
-    if (pending && qualifies(pending.version) && validSeenAt(pending.seenAt))
-      index.pending = { version: pending.version, seenAt: pending.seenAt };
+    if (pending && qualifies(pending.version) && validSeenAt(pending.seenAt)) {
+      const { version, seenAt, since } = pending;
+      const staged = asRecord(pending.staged);
+      index.pending = { version, seenAt, since: validSeenAt(since) ? since : seenAt };
+      if (staged) {
+        const verified: CategoryEntries = {};
+        for (const category of WFCD_FEED_CATEGORIES) {
+          const entry = categoryEntry(category, staged[category]);
+          if (entry) verified[category] = entry;
+        }
+        index.pending.staged = verified;
+      }
+    }
+    const failed = asRecord(doc.failed);
+    if (failed && qualifies(failed.version) && typeof failed.reason === "string")
+      index.failed = { version: failed.version, reason: failed.reason };
 
-    const categories: FeedIndex["categories"] = {};
+    const categories: CategoryEntries = {};
     const files: string[] = [];
     for (const [category, raw] of Object.entries(entries)) {
       if (!isWfcdFeedCategory(category)) continue;
-      const { hash, count } = asRecord(raw) ?? {};
-      const { min, max } = WFCD_FEED_ROW_LIMITS[category];
-      if (
-        !validHash(hash) ||
-        typeof count !== "number" ||
-        !Number.isInteger(count) ||
-        count < min ||
-        count > max
-      )
-        throw new Error(`Invalid WFCD entry for ${category}`);
-      categories[category] = { hash, count };
-      files.push(categoryFile(category, hash));
+      const entry = categoryEntry(category, raw);
+      if (!entry) throw new Error(`Invalid WFCD entry for ${category}`);
+      categories[category] = entry;
+      files.push(categoryFile(category, entry.hash));
     }
     // A missing file invalidates the release so it can be fetched again.
     if (
@@ -153,7 +184,7 @@ export function applyCachedWfcdCategories(): void {
       WFCD_FEED_CATEGORIES.forEach(applyOverride);
     } else if (doc.version || files.length) {
       writeIndex(index);
-      files.forEach(removeCacheFile);
+      removeUnusedFiles(categories, index.pending?.staged ?? {});
     }
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT")
@@ -213,25 +244,34 @@ async function refresh(verify: typeof runWfcdVerifyWorker): Promise<void> {
   const version = resolved?.version;
   if (!qualifies(version) || (index.version && compareWfcdVersions(version, index.version) <= 0))
     return;
+  if (index.failed && compareWfcdVersions(version, index.failed.version) <= 0) return;
 
   // jsDelivr has no publish time. Persist the first sighting across restarts.
   const now = Date.now();
-  if (index.pending?.version !== version) {
-    const next = { ...index, pending: { version, seenAt: now } };
+  const pending = index.pending;
+  if (pending?.version !== version) {
+    const next: FeedIndex = {
+      ...index,
+      pending: { version, seenAt: now, since: pending?.since ?? now },
+    };
+    delete next.failed;
     writeIndex(next);
     index = next;
+    if (pending) {
+      log.info(`WFCD pending ${pending.version} replaced by ${version}`);
+      removeUnusedFiles(pending.staged, index.categories);
+    }
     return;
   }
-  if (now - index.pending.seenAt < RELEASE_AGE_MS) return;
+  if (now - pending.since < RELEASE_AGE_MS || now - pending.seenAt < RELEASE_SETTLE_MS) return;
 
   const files = await listing(version);
   if (WFCD_FEED_CATEGORIES.some((category) => !index.categories[category]))
     bundledListing ??= await listing(bundled);
 
-  const next: FeedIndex = { version, seenAt: index.pending.seenAt, pending: null, categories: {} };
+  const next: FeedIndex = { version, seenAt: pending.seenAt, pending: null, categories: {} };
   const changed: WfcdFeedCategory[] = [];
-  const obsolete: string[] = [];
-  const staged: string[] = [];
+  const staged: CategoryEntries = {};
   const downloaded: string[] = [];
   try {
     for (const category of WFCD_FEED_CATEGORIES) {
@@ -244,31 +284,62 @@ async function refresh(verify: typeof runWfcdVerifyWorker): Promise<void> {
         next.categories[category] = previous;
       } else {
         const file = categoryFile(category, hash);
-        const url = `${CDN}@${version}/data/json/${category}.json`;
-        const bytes = await withAbortTimeout(TIMEOUT_MS, async (signal) =>
-          readResponseBytes(await request(url, signal), size),
-        );
-        if (previous?.hash !== hash) staged.push(file);
-        const result = await verify(bytes, { category, hash, size, file }, TIMEOUT_MS);
-        if (!result.ok) throw new Error(`${category}: ${result.reason}`);
-        log.info(`${category}: ${size} bytes, ${result.dropped} rows dropped`);
-        downloaded.push(category);
-        next.categories[category] = { hash, count: result.count };
+        const cached = pending.staged?.[category];
+        if (cached?.hash === hash && fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
+          next.categories[category] = cached;
+        } else {
+          const url = `${CDN}@${version}/data/json/${category}.json`;
+          const bytes = await withAbortTimeout(TIMEOUT_MS, async (signal) =>
+            readResponseBytes(await request(url, signal), size),
+          );
+          const result = await verify(bytes, { category, hash, size, file }, TIMEOUT_MS);
+          if (!result.ok) {
+            const reason = `${category}: ${result.reason}`;
+            if (!result.permanent) throw new Error(reason);
+            const failed: FeedIndex = {
+              ...index,
+              pending: { version, seenAt: pending.seenAt, since: pending.since },
+              failed: { version, reason },
+            };
+            writeIndex(failed);
+            index = failed;
+            removeUnusedFiles(pending.staged, index.categories);
+            removeUnusedFiles(staged, index.categories);
+            log.warn(`WFCD ${version} failed verification: ${reason}`);
+            return;
+          }
+          log.info(`${category}: ${size} bytes, ${result.dropped} rows dropped`);
+          downloaded.push(category);
+          const entry = { hash, count: result.count };
+          staged[category] = entry;
+          next.categories[category] = entry;
+        }
         changed.push(category);
       }
-      if (previous && previous.hash !== next.categories[category]?.hash)
-        obsolete.push(categoryFile(category, previous.hash));
     }
     // Retire old files only after the complete index is durable.
     writeIndex(next);
   } catch (err) {
-    staged.forEach(removeCacheFile);
+    if (Object.keys(staged).length) {
+      const verified = { ...pending.staged, ...staged };
+      const retry = { ...index, pending: { ...pending, staged: verified } };
+      try {
+        writeIndex(retry);
+      } catch (writeErr) {
+        removeUnusedFiles(staged, index.categories, pending.staged ?? {});
+        throw writeErr;
+      }
+      index = retry;
+      removeUnusedFiles(pending.staged, index.categories, verified);
+    }
     throw err;
   }
   const wasLive = index.version !== null;
+  const previousCategories = index.categories;
   index = next;
   changed.forEach(applyOverride);
-  obsolete.forEach(removeCacheFile);
+  removeUnusedFiles(previousCategories, index.categories);
+  removeUnusedFiles(pending.staged, index.categories);
   log.info(`Applied WFCD ${version}, downloaded: ${downloaded.join(", ") || "none"}`);
   if (!wasLive) reportLive();
   await preloadAndNotify(changed);

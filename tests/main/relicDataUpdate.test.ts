@@ -508,6 +508,7 @@ it("retires legacy relics and keeps the jsDelivr release after a 404", async () 
   };
 
   try {
+    const firstSeen = new Date().toISOString();
     feed.applyCachedWfcdCategories();
     await startFeed();
     await legacyRun;
@@ -519,7 +520,11 @@ it("retires legacy relics and keeps the jsDelivr release after a 404", async () 
     vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000);
     await poll();
     expect(fs.existsSync(cacheFile())).toBe(false);
-    expect(relics.getRelicDataInfo()).toEqual({ version, source: "downloaded", publishedAt: null });
+    expect(relics.getRelicDataInfo()).toEqual({
+      version,
+      source: "downloaded",
+      publishedAt: firstSeen,
+    });
     expect(relics.getRelicDatabase().groups["Axi Z98"]).toBeDefined();
     expect(relics.getRelicDatabase().groups["Axi Z99"]).toBeUndefined();
     const before = legacyPolls();

@@ -38,7 +38,8 @@ const cache = (file: string) => path.join(state.userData, "wfcd-feed", file);
 const indexFile = () => cache("index.json");
 const readIndex = () => JSON.parse(fs.readFileSync(indexFile(), "utf8"));
 
-const day = 24 * 60 * 60 * 1000;
+const hour = 60 * 60 * 1000;
+const day = 24 * hour;
 const api = "https://data.jsdelivr.com/v1/packages/npm/@wfcd/items";
 const resolveUrl = `${api}/resolved?specifier=${major}`;
 const listingUrl = (v: string) => `${api}@${v}?structure=flat`;
@@ -188,45 +189,137 @@ it("downloads only the changed file and notifies once after preload", async () =
   expect(changed).toHaveBeenCalledOnce();
 });
 
-it.each(["hash mismatch", "HTTP 500", "index write failure"])(
-  "rolls back staged files on %s",
-  async (failure) => {
-    seed([wing]);
-    applyCachedWfcdCategories();
-    const before = readIndex();
-    const active = getOverride("Archwing");
-    release(version, replacement, melee);
-    const url = fileUrl(version, melee.category);
-    if (failure === "hash mismatch")
-      routes.set(url, () => new Response(melee.text.replace("new", "bad")));
-    if (failure === "HTTP 500") routes.set(url, () => new Response(null, { status: 500 }));
-    const write = atomic.writeFileAtomicSync;
-    const writes = vi.spyOn(atomic, "writeFileAtomicSync").mockImplementation((file, contents) => {
-      if (failure === "index write failure" && file === indexFile()) throw new Error("Disk full");
-      write(file, contents);
-    });
-    await start();
-    expect(urls().at(-1)).toBe(url);
-    expect(writes).toHaveBeenCalledWith(replacement.file(), replacement.text);
-    expect(writes.mock.calls.some(([file]) => file === indexFile())).toBe(
-      failure === "index write failure",
-    );
-    expect(verify).toHaveBeenCalledTimes(failure === "HTTP 500" ? 1 : 2);
-    expect(readIndex()).toEqual(before);
-    expect(getOverride("Archwing")).toBe(active);
-    expect(fs.readFileSync(wing.file(), "utf8")).toBe(wing.text);
-    expect(fs.existsSync(replacement.file())).toBe(false);
-    expect(fs.existsSync(melee.file())).toBe(false);
-    expect(changed).not.toHaveBeenCalled();
-    expect(onLive.mock.calls).toEqual([[true]]);
-    writes.mockRestore();
-    release(version, replacement, melee);
-    await poll();
-    expect(readIndex().version).toBe(version);
-    expect(changed).toHaveBeenCalledOnce();
-    expect(vi.mocked(data.preloadWfcdCategory).mock.calls).toEqual([["Archwing"], ["Arch-Melee"]]);
-  },
-);
+it("skips a release that failed verification across restarts until a newer one resolves", async () => {
+  seed([wing]);
+  applyCachedWfcdCategories();
+  const active = getOverride("Archwing");
+  release(version, replacement, melee);
+  const url = fileUrl(version, melee.category);
+  routes.set(url, () => new Response(melee.text.replace("new", "bad")));
+  await start();
+  expect(urls().at(-1)).toBe(url);
+  expect(verify).toHaveBeenCalledTimes(2);
+  expect(readIndex()).toMatchObject({
+    version: previous,
+    failed: { version, reason: "Arch-Melee: SHA-256 mismatch" },
+  });
+  expect(getOverride("Archwing")).toBe(active);
+  expect(fs.existsSync(wing.file())).toBe(true);
+  expect(fs.existsSync(replacement.file())).toBe(false);
+  expect(fs.existsSync(melee.file())).toBe(false);
+  expect(changed).not.toHaveBeenCalled();
+
+  stopWfcdFeedUpdates();
+  applyCachedWfcdCategories();
+  request.mockClear();
+  await start();
+  expect(urls()).toEqual([resolveUrl]);
+  expect(verify).toHaveBeenCalledTimes(2);
+
+  resolved = `${major}.${minor}.${patch + 3}`;
+  release(resolved, replacement, melee);
+  await poll();
+  expect(readIndex().failed).toBeUndefined();
+  await poll();
+  expect(urls()).toContain(listingUrl(resolved));
+  expect(urls()).toContain(fileUrl(resolved, melee.category));
+  expect(readIndex().version).toBe(resolved);
+});
+
+it.each(["network error", "HTTP 500"])("reuses verified files after a %s", async (failure) => {
+  seed([wing]);
+  applyCachedWfcdCategories();
+  const active = getOverride("Archwing");
+  release(version, replacement, melee);
+  const url = fileUrl(version, melee.category);
+  routes.set(url, () => {
+    if (failure === "network error") throw new Error("offline");
+    return new Response(null, { status: 500 });
+  });
+  await start();
+  expect(urls().at(-1)).toBe(url);
+  expect(verify).toHaveBeenCalledOnce();
+  expect(readIndex()).toMatchObject({
+    version: previous,
+    pending: { version, staged: { Archwing: replacement.entry } },
+  });
+  expect(readIndex().failed).toBeUndefined();
+  expect(getOverride("Archwing")).toBe(active);
+  expect(fs.readFileSync(replacement.file(), "utf8")).toBe(replacement.text);
+  expect(changed).not.toHaveBeenCalled();
+  expect(onLive.mock.calls).toEqual([[true]]);
+
+  stopWfcdFeedUpdates();
+  applyCachedWfcdCategories();
+  release(version, replacement, melee);
+  request.mockClear();
+  await start();
+  expect(urls()).toEqual([resolveUrl, listingUrl(version), listingUrl(bundled), url]);
+  expect(verify).toHaveBeenCalledTimes(2);
+  expect(readIndex()).toMatchObject({
+    version,
+    pending: null,
+    categories: { Archwing: replacement.entry, "Arch-Melee": melee.entry },
+  });
+  expect(getOverride("Archwing")?.file).toBe(replacement.file());
+  expect(getOverride("Arch-Melee")?.file).toBe(melee.file());
+  expect(changed).toHaveBeenCalledOnce();
+  expect(vi.mocked(data.preloadWfcdCategory).mock.calls).toEqual([["Archwing"], ["Arch-Melee"]]);
+});
+
+it("retries a non-permanent verification failure and reuses verified files", async () => {
+  seed([wing]);
+  applyCachedWfcdCategories();
+  release(version, replacement, melee);
+  const url = fileUrl(version, melee.category);
+  fs.mkdirSync(melee.file());
+  await start();
+  expect(urls().at(-1)).toBe(url);
+  expect(verify).toHaveBeenCalledTimes(2);
+  expect(readIndex()).toMatchObject({
+    version: previous,
+    pending: { version, staged: { Archwing: replacement.entry } },
+  });
+  expect(readIndex().failed).toBeUndefined();
+  expect(changed).not.toHaveBeenCalled();
+
+  fs.rmdirSync(melee.file());
+  request.mockClear();
+  await poll();
+  expect(urls()).toEqual([resolveUrl, listingUrl(version), url]);
+  expect(verify).toHaveBeenCalledTimes(3);
+  expect(readIndex()).toMatchObject({ version, pending: null });
+  expect(readIndex().failed).toBeUndefined();
+  expect(changed).toHaveBeenCalledOnce();
+});
+
+it("keeps the applied index and files when index writes fail", async () => {
+  seed([wing]);
+  applyCachedWfcdCategories();
+  const before = readIndex();
+  const active = getOverride("Archwing");
+  release(version, replacement, melee);
+  const write = atomic.writeFileAtomicSync;
+  const writes = vi.spyOn(atomic, "writeFileAtomicSync").mockImplementation((file, contents) => {
+    if (file === indexFile()) throw new Error("Disk full");
+    write(file, contents);
+  });
+  await start();
+  expect(writes).toHaveBeenCalledWith(replacement.file(), replacement.text);
+  expect(verify).toHaveBeenCalledTimes(2);
+  expect(readIndex()).toEqual(before);
+  expect(getOverride("Archwing")).toBe(active);
+  expect(fs.readFileSync(wing.file(), "utf8")).toBe(wing.text);
+  expect(fs.existsSync(replacement.file())).toBe(false);
+  expect(fs.existsSync(melee.file())).toBe(false);
+  expect(changed).not.toHaveBeenCalled();
+  expect(onLive.mock.calls).toEqual([[true]]);
+  writes.mockRestore();
+  await poll();
+  expect(readIndex().version).toBe(version);
+  expect(changed).toHaveBeenCalledOnce();
+  expect(vi.mocked(data.preloadWfcdCategory).mock.calls).toEqual([["Archwing"], ["Arch-Melee"]]);
+});
 
 it.each([bundled, `${major + 1}.0.0`, previous, version, "invalid"])(
   "ignores resolved version %s before listing",
@@ -260,7 +353,7 @@ it("waits 24 hours from first sighting across restarts", async () => {
   expect(readIndex()).toEqual({
     version: null,
     seenAt: null,
-    pending: { version, seenAt },
+    pending: { version, seenAt, since: seenAt },
     categories: {},
   });
   expect(urls()).toEqual([resolveUrl]);
@@ -292,17 +385,60 @@ it("uses the first sighting as the override date after applying and reloading", 
   expect(getOverride("Archwing")?.publishedAt).toBe(publishedAt);
 });
 
-it("restarts the clock when a newer release supersedes pending", async () => {
+it("keeps the first sighting across releases 12 hours apart and waits for the latest to settle", async () => {
+  const since = Date.now();
   resolved = previous;
   await start();
+  stopWfcdFeedUpdates();
+  vi.setSystemTime(since + 12 * hour);
   resolved = version;
+  await start();
+  stopWfcdFeedUpdates();
+  vi.setSystemTime(since + day);
+  resolved = `${major}.${minor}.${patch + 3}`;
+  release(resolved, replacement);
+  const seenAt = Date.now();
+  await start();
+  stopWfcdFeedUpdates();
+  vi.setSystemTime(seenAt + 6 * hour - 1);
+  await start();
+  expect(readIndex().version).toBeNull();
+  expect(readIndex().pending).toEqual({ version: resolved, seenAt, since });
+  expect(urls()).toEqual(Array(4).fill(resolveUrl));
+  stopWfcdFeedUpdates();
+  vi.setSystemTime(seenAt + 6 * hour);
+  await start();
+  expect(readIndex().version).toBe(resolved);
+  expect(getOverride("Archwing")?.publishedAt).toBe(new Date(seenAt).toISOString());
+});
+
+it("replaces a pending release with a lower resolved version and keeps since", async () => {
+  const since = Date.now();
+  await start();
+  resolved = previous;
+  release(resolved, replacement);
   await poll();
   const seenAt = Date.now();
+  expect(readIndex().pending).toEqual({ version: previous, seenAt, since });
+  expect(urls()).toEqual([resolveUrl, resolveUrl]);
+
   for (let i = 0; i < 3; i++) await poll();
-  expect(readIndex().pending).toEqual({ version, seenAt });
-  expect(urls()).toEqual(Array(5).fill(resolveUrl));
+  expect(readIndex()).toMatchObject({ version: previous, seenAt, pending: null });
+  expect(urls()).toContain(fileUrl(previous, replacement.category));
+});
+
+it.each([undefined, "invalid"])("uses seenAt when pending since is %s", async (since) => {
+  seed([], null, previous);
+  const cached = readIndex();
+  cached.pending.since = since;
+  fs.writeFileSync(indexFile(), JSON.stringify(cached));
+  applyCachedWfcdCategories();
+  await start();
+  const seenAt = Date.now();
+  expect(readIndex().pending).toEqual({ version, seenAt, since: cached.pending.seenAt });
   await poll();
   expect(readIndex().version).toBe(version);
+  expect(readIndex().seenAt).toBe(seenAt);
 });
 
 it("applies startup overrides reading only the index and no network", () => {

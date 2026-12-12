@@ -13,16 +13,25 @@ interface VerifyJob {
   file: string;
 }
 
-type VerifyResult = { ok: true; count: number; dropped: number } | { ok: false; reason: string };
+type VerifyResult =
+  | { ok: true; count: number; dropped: number }
+  | { ok: false; reason: string; permanent?: true };
 
 export function verifyAndStoreWfcdCategory(bytes: ArrayBuffer, job: VerifyJob): VerifyResult {
+  if (bytes.byteLength !== job.size) return { ok: false, reason: "Size mismatch", permanent: true };
+  if (createHash("sha256").update(new Uint8Array(bytes)).digest("base64") !== job.hash)
+    return { ok: false, reason: "SHA-256 mismatch", permanent: true };
+
+  let rows: unknown;
   try {
-    if (bytes.byteLength !== job.size) return { ok: false, reason: "Size mismatch" };
-    if (createHash("sha256").update(new Uint8Array(bytes)).digest("base64") !== job.hash)
-      return { ok: false, reason: "SHA-256 mismatch" };
-    const rows = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-    const trimmed = trimWfcdCategory(job.category, rows);
-    if (!trimmed) return { ok: false, reason: "Invalid category or row count" };
+    rows = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch (err) {
+    return { ok: false, reason: normalizeErrorMessage(err), permanent: true };
+  }
+  const trimmed = trimWfcdCategory(job.category, rows);
+  if (!trimmed) return { ok: false, reason: "Invalid category or row count", permanent: true };
+
+  try {
     fs.mkdirSync(path.dirname(job.file), { recursive: true });
     writeFileAtomicSync(job.file, JSON.stringify(trimmed.rows));
     return { ok: true, count: trimmed.rows.length, dropped: trimmed.dropped };
