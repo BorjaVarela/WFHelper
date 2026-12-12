@@ -111,8 +111,10 @@ function fissureWorld(): WorldState {
   };
 }
 
-test("Planned groups relics for missing Prime parts by ownership and ranks open fissures", async () => {
-  test.setTimeout(180_000);
+async function withPlannedCracking(
+  relicDatabase: RelicDatabase | null,
+  run: (page: ElectronTestHarness["page"]) => Promise<void>,
+) {
   let harness: ElectronTestHarness | undefined;
   try {
     harness = await launchElectronTestHarness("wfh-mastery-cracking-", {
@@ -131,7 +133,7 @@ test("Planned groups relics for missing Prime parts by ownership and ranks open 
       {
         [DB_GET_ITEM_DATABASE]: itemDb,
         [DB_GET_MASTERY]: mastery,
-        [DB_GET_RELIC_DATABASE]: relics,
+        [DB_GET_RELIC_DATABASE]: relicDatabase,
         [DB_GET_WORLD_STATE]: fissureWorld(),
       },
     );
@@ -140,6 +142,15 @@ test("Planned groups relics for missing Prime parts by ownership and ranks open 
     await openView(page, "mastery");
     await page.locator('[data-tour="mastery-view-tabs"] [data-tour-tab="planned"]').click();
 
+    await run(page);
+  } finally {
+    await closeElectronTestHarness(harness);
+  }
+}
+
+test("Planned groups relics for missing Prime parts by ownership and ranks open fissures", async () => {
+  test.setTimeout(180_000);
+  await withPlannedCracking(relics, async (page) => {
     const planner = page.getByTestId("cracking-planner");
     await expect(planner).toBeVisible({ timeout: 30_000 });
     const owned = planner.locator(
@@ -171,7 +182,14 @@ test("Planned groups relics for missing Prime parts by ownership and ranks open 
 
     await row.click();
     await expect(page.locator("[data-relic-detail]")).toBeVisible({ timeout: 30_000 });
-  } finally {
-    await closeElectronTestHarness(harness);
-  }
+  });
+});
+
+test("Planned shows a load error when the relic database is unavailable", async () => {
+  test.setTimeout(180_000);
+  await withPlannedCracking(null, async (page) => {
+    const planner = page.getByTestId("cracking-planner");
+    await expect(planner.getByTestId("cracking-load-error")).toBeVisible({ timeout: 30_000 });
+    await expect(planner.getByTestId("cracking-loading")).toBeHidden();
+  });
 });
