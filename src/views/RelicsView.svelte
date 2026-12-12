@@ -55,6 +55,14 @@
   import RelicCompactCard from "../components/relics/RelicCompactCard.svelte";
   import SearchBox from "../components/SearchBox.svelte";
   import SortControl from "../components/SortControl.svelte";
+  import { worldData } from "../stores/world.js";
+  import { mountWorldPolling } from "../lib/world/useWorldView.js";
+  import {
+    buildRelicNeeds,
+    effectiveRelicSortMode,
+    varziaRelicKeys,
+  } from "../lib/relic/relicNeed.js";
+  import { needChance, relicRewardNeedKey } from "../../config/shared/relicNeed.js";
   import { defaultSortDirection } from "../lib/filters.js";
   import { foundryBuildProducts } from "../lib/inventory/foundryResources.js";
   import { buildMasteryLookup } from "../lib/masteryLookup.js";
@@ -102,6 +110,7 @@
     ["ducat", "common.ducats"],
     ["ducatonator", "relics.sort.ducatsPerPlat"],
     ["owned", "common.owned"],
+    ["need", "relics.sort.needChance"],
   ];
   $: SORT_OPTIONS = SORT_OPTION_KEYS.map(
     ([key, i18nKey]) => [key, $tr(i18nKey)] as [RelicSortMode, string],
@@ -214,7 +223,13 @@
     hasInventory: boolean,
   ): RelicPlannerFilters {
     const { tierFilter: _tierFilter, ownershipMode: _ownershipMode, ...filters } = viewState;
-    return hasInventory ? filters : { ...filters, ownedAbove: 0 };
+    return hasInventory
+      ? filters
+      : {
+          ...filters,
+          ownedAbove: 0,
+          sortMode: effectiveRelicSortMode(filters.sortMode, hasInventory),
+        };
   }
 
   function groupHasNeededReward(group: RelicGroup, context: RewardNeedContext): boolean {
@@ -307,6 +322,8 @@
     relicEvRevision.update((value) => value + 1);
   });
 
+  onMount(mountWorldPolling);
+
   onMount(async () => {
     if (!$relicDb) {
       loading = true;
@@ -334,7 +351,7 @@
     configureRelicRuntimeCacheFingerprint($relicDb);
   }
 
-  function computeFilteredRelicGroups(
+  function computeFilteredRelicRows(
     db: typeof $relicDb,
     hasInventory: boolean,
     ownedCounts: typeof $relicOwnedCounts,
@@ -343,7 +360,9 @@
     _priceRevision: number,
     needContext: RewardNeedContext,
     qualityLabels: Record<RelicQuality, string>,
-  ): RelicGroup[] {
+    needs: ReturnType<typeof buildRelicNeeds> | null,
+    pinned: Record<string, RelicQuality>,
+  ) {
     if (!db) return [];
 
     let relicGroups = Object.values(db.groups);
@@ -361,7 +380,11 @@
 
     const filters = plannerFiltersOf(viewState, hasInventory);
     const rows = relicGroups.map((group) => {
-      const ev = selectedEvDataForMode(group, viewState.qualityMode);
+      const selectedOwned = selectedOwnedQuality(group, pinned[group.key]);
+      const quality = viewState.qualityMode === "owned" ? selectedOwned : viewState.qualityMode;
+      const ev = selectedEvData(group, quality);
+      const need = needs?.get(group.key);
+      const rewards = quality && group.qualities[quality]?.rewards;
       return {
         group,
         name: group.name,
@@ -372,8 +395,17 @@
         plat: ev.plat,
         ducat: ev.ducat,
         ratio: ev.ratio,
-        needLevel: null,
-        needChance: null,
+        selectedOwned,
+        selected: ev,
+        needLevel: need?.level ?? null,
+        needChance:
+          need?.level && rewards
+            ? needChance(
+                rewards,
+                (reward) => need.keys.has(relicRewardNeedKey(reward)),
+                viewState.squadSize,
+              )
+            : null,
       };
     });
 
@@ -383,8 +415,9 @@
           qualityLabels,
           ownedCounts: hasInventory ? (ownedCounts[row.group.key] ?? null) : undefined,
         }),
-      hasNeededReward: (row) => groupHasNeededReward(row.group, needContext),
-    }).map((row) => row.group);
+      hasNeededReward: (row) =>
+        needs ? row.needLevel != null : groupHasNeededReward(row.group, needContext),
+    });
   }
 
   $: needContext = {
@@ -396,21 +429,35 @@
       isOwnedRewardIn(reward, rewardGameRefBySlug, ownedRewardInternalNames, ownedRewardNames),
   } satisfies RewardNeedContext;
 
+  $: hasInventory = Boolean($inventoryData);
+  $: effectiveSort = effectiveRelicSortMode($relicViewState.sortMode, hasInventory);
+  $: unavailableReason = hasInventory ? undefined : $tr("relics.sort.needChanceUnavailable");
+  $: needsByGroup =
+    effectiveSort === "need" && $relicDb
+      ? buildRelicNeeds(
+          Object.values($relicDb.groups),
+          (reward) => isRewardNeeded(reward, needContext),
+          varziaRelicKeys($relicDb, $worldData?.vaultTrader?.inventory),
+        )
+      : null;
+
   // $relicEvRevision / $priceCacheRevision are listed as args (and ignored by the function) only so Svelte re-runs this.
-  $: groups = computeFilteredRelicGroups(
+  $: rows = computeFilteredRelicRows(
     $relicDb,
-    Boolean($inventoryData),
+    hasInventory,
     $relicOwnedCounts,
     $relicViewState,
     $relicEvRevision,
     $priceCacheRevision,
     needContext,
     QUALITY_LABELS,
+    needsByGroup,
+    ownedModeSelectedQualityByGroup,
   );
 
   $: warmupController.updateContext({
     db: $relicDb,
-    visibleGroups: groups,
+    visibleGroups: rows.map((row) => row.group),
     ownedCounts: $relicOwnedCounts,
   });
 
@@ -458,15 +505,7 @@
     };
   }
 
-  function selectedEvDataForMode(
-    group: RelicGroup,
-    mode: RelicQualityModeView,
-    selectedOwned: RelicQuality | null = selectedOwnedQuality(
-      group,
-      ownedModeSelectedQualityByGroup[group.key],
-    ),
-  ): RowEvData {
-    const quality = mode === "owned" ? selectedOwned : mode;
+  function selectedEvData(group: RelicGroup, quality: RelicQuality | null): RowEvData {
     if (!quality) {
       return {
         plat: null,
@@ -636,7 +675,7 @@
 <section class="view active">
   <div class="mb-2 flex items-center justify-between gap-3">
     <h2 class="m-0 font-display text-3xl font-semibold tracking-[0.03em] text-text-primary">
-      {$tr("relics.title", { count: groups.length })}
+      {$tr("relics.title", { count: rows.length })}
     </h2>
     <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
       <button
@@ -776,11 +815,18 @@
 
             <div class="shrink-0">
               <SortControl
-                value={$relicViewState.sortMode}
+                value={effectiveSort}
                 options={SORT_OPTIONS}
                 direction={$relicViewState.sortDirection}
                 onSelect={setRelicSortMode}
                 onToggleDirection={toggleRelicSortDirection}
+                {...unavailableReason === undefined
+                  ? {}
+                  : {
+                      disabledOptions: ["need"],
+                      optionTitles: { need: unavailableReason },
+                      title: unavailableReason,
+                    }}
               />
             </div>
           </div>
@@ -791,27 +837,21 @@
         <div class="empty-state"><p>{$tr("relics.loading")}</p></div>
       {:else if errorKey}
         <div class="empty-state"><p>{$tr(errorKey)}</p></div>
-      {:else if groups.length === 0}
+      {:else if rows.length === 0}
         <div class="empty-state"><p>{$tr("relics.empty")}</p></div>
       {:else}
         <div
           class="grid gap-[var(--relic-grid-gap)] grid-cols-[repeat(auto-fill,minmax(min(100%,18.5rem),1fr))]"
         >
-          {#each groups as group (group.key)}
-            {@const selectedOwned = selectedOwnedQuality(
-              group,
-              ownedModeSelectedQualityByGroup[group.key],
-            )}
-            {@const selected = selectedEvDataForMode(
-              group,
-              $relicViewState.qualityMode,
-              selectedOwned,
-            )}
+          {#each rows as { group, selectedOwned, selected, needLevel, needChance: chance } (group.key)}
             {@const rewardIcons = previewRewards(group)}
             <RelicCompactCard
               {group}
               qualityMode={$relicViewState.qualityMode}
               plain={$themeSettings.effects.relicCardStyle === "plain"}
+              {needLevel}
+              {chance}
+              squadSize={$relicViewState.squadSize}
               {selectedOwned}
               {selected}
               {rewardIcons}

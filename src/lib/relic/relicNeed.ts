@@ -1,0 +1,60 @@
+import {
+  availableRewardKeys,
+  relicNeedLevel,
+  relicRewardNeedKey,
+  type RelicNeedLevel,
+} from "../../../config/shared/relicNeed.js";
+import type { RelicSortMode } from "../../../config/shared/relicPlannerView.js";
+import type { RelicDatabase, RelicGroup, RelicReward } from "../../types/relics.js";
+import type { VaultTraderInventoryItem } from "../../types/world.js";
+import { relicGroupForUniqueName } from "./relicInventory.js";
+
+export function effectiveRelicSortMode(mode: RelicSortMode, hasNeedData: boolean): RelicSortMode {
+  return mode === "need" && !hasNeedData ? "tier" : mode;
+}
+
+export function formatNeedChance(chance: number): string {
+  if (chance < 0.005) return "<1%";
+  return chance === 1 ? "100%" : Math.min(99, Math.round(chance * 100)) + "%";
+}
+
+export function varziaRelicKeys(
+  db: RelicDatabase,
+  inventory: readonly VaultTraderInventoryItem[] = [],
+): Set<string> {
+  const keys = new Set<string>();
+  for (const { uniqueName } of inventory) {
+    if (!uniqueName) continue;
+    const group = relicGroupForUniqueName(db, uniqueName);
+    if (group) keys.add(group.key);
+  }
+  return keys;
+}
+
+interface GroupNeed {
+  keys: Set<string>;
+  level: RelicNeedLevel | null;
+}
+
+export function buildRelicNeeds(
+  groups: readonly RelicGroup[],
+  isNeeded: (reward: RelicReward) => boolean,
+  varziaKeys: ReadonlySet<string>,
+): Map<string, GroupNeed> {
+  // Resurgence relics have no mission drops, so the database marks them vaulted.
+  const isAvailable = (group: RelicGroup) => !group.vaulted || varziaKeys.has(group.key);
+  const available = availableRewardKeys(groups, isAvailable);
+  const needs = new Map<string, GroupNeed>();
+  for (const group of groups) {
+    const keys = new Set<string>();
+    for (const quality of Object.values(group.qualities)) {
+      if (!quality) continue;
+      for (const reward of quality.rewards) {
+        const key = relicRewardNeedKey(reward);
+        if (!keys.has(key) && isNeeded(reward)) keys.add(key);
+      }
+    }
+    needs.set(group.key, { keys, level: relicNeedLevel(isAvailable(group), keys, available) });
+  }
+  return needs;
+}
