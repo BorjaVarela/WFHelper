@@ -48,8 +48,11 @@ const fileUrl = (v: string, category: string) =>
   `https://cdn.jsdelivr.net/npm/@wfcd/items@${v}/data/json/${category}.json`;
 const digest = (text: string) => createHash("sha256").update(text).digest("base64");
 
-function fixture(category: WfcdFeedCategory, name: string) {
-  const count = WFCD_FEED_ROW_LIMITS[category].min;
+function fixture(
+  category: WfcdFeedCategory,
+  name: string,
+  count = WFCD_FEED_ROW_LIMITS[category].min,
+) {
   const text = JSON.stringify(
     Array.from({ length: count }, (_, i) => ({ uniqueName: String(i), name })),
   );
@@ -65,6 +68,7 @@ function fixture(category: WfcdFeedCategory, name: string) {
 const wing = fixture("Archwing", "old");
 const replacement = fixture("Archwing", "new");
 const melee = fixture("Arch-Melee", "new");
+const invalidMelee = fixture("Arch-Melee", "new", 0);
 type Fixture = ReturnType<typeof fixture>;
 
 function seed(
@@ -194,20 +198,19 @@ it("skips a release that failed verification across restarts until a newer one r
   seed([wing]);
   applyCachedWfcdCategories();
   const active = getOverride("Archwing");
-  release(version, replacement, melee);
+  release(version, replacement, invalidMelee);
   const url = fileUrl(version, melee.category);
-  routes.set(url, () => new Response(melee.text.replace("new", "bad")));
   await start();
   expect(urls().at(-1)).toBe(url);
   expect(verify).toHaveBeenCalledTimes(2);
   expect(readIndex()).toMatchObject({
     version: previous,
-    failed: { version, reason: "Arch-Melee: SHA-256 mismatch" },
+    failed: { version, reason: "Arch-Melee: Invalid category or row count" },
   });
   expect(getOverride("Archwing")).toBe(active);
   expect(fs.existsSync(wing.file())).toBe(true);
   expect(fs.existsSync(replacement.file())).toBe(false);
-  expect(fs.existsSync(melee.file())).toBe(false);
+  expect(fs.existsSync(invalidMelee.file())).toBe(false);
   expect(changed).not.toHaveBeenCalled();
 
   stopWfcdFeedUpdates();
@@ -225,6 +228,107 @@ it("skips a release that failed verification across restarts until a newer one r
   expect(urls()).toContain(listingUrl(resolved));
   expect(urls()).toContain(fileUrl(resolved, melee.category));
   expect(readIndex().version).toBe(resolved);
+});
+
+it("retries only the mismatched category when the same release resolves again", async () => {
+  seed([wing]);
+  applyCachedWfcdCategories();
+  release(version, replacement, melee);
+  const url = fileUrl(version, melee.category);
+  routes.set(url, () => new Response(melee.text.replace("new", "bad")));
+  await start();
+  expect(urls()).toEqual([
+    resolveUrl,
+    listingUrl(version),
+    listingUrl(bundled),
+    fileUrl(version, replacement.category),
+    url,
+  ]);
+  expect(readIndex()).toMatchObject({
+    version: previous,
+    pending: { version, mismatches: 1, staged: { Archwing: replacement.entry } },
+  });
+  expect(readIndex().failed).toBeUndefined();
+  expect(changed).not.toHaveBeenCalled();
+
+  release(version, replacement, melee);
+  request.mockClear();
+  await poll();
+  expect(urls()).toEqual([resolveUrl, listingUrl(version), url]);
+  expect(readIndex()).toMatchObject({
+    version,
+    pending: null,
+    categories: { Archwing: replacement.entry, "Arch-Melee": melee.entry },
+  });
+  expect(changed).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["SHA-256 mismatch", replacement.text.replace("new", "bad")],
+  ["Size mismatch", replacement.text.slice(1)],
+  ["Size mismatch", replacement.text + " "],
+])("fails after three attempts with %s across a restart", async (reason, body) => {
+  seed([wing]);
+  applyCachedWfcdCategories();
+  const url = fileUrl(version, replacement.category);
+  routes.set(url, () => new Response(body));
+  await start();
+  expect(urls().filter((requested) => requested === url)).toHaveLength(1);
+  expect(readIndex().pending.mismatches).toBe(1);
+  expect(readIndex().failed).toBeUndefined();
+
+  await poll();
+  expect(urls().filter((requested) => requested === url)).toHaveLength(2);
+  expect(readIndex().pending.mismatches).toBe(2);
+  expect(readIndex().failed).toBeUndefined();
+
+  stopWfcdFeedUpdates();
+  applyCachedWfcdCategories();
+  await start();
+  expect(urls().filter((requested) => requested === url)).toHaveLength(3);
+  expect(readIndex()).toMatchObject({
+    version: previous,
+    failed: { version, reason: `Archwing: ${reason}` },
+  });
+  expect(readIndex().pending.mismatches).toBeUndefined();
+  expect(changed).not.toHaveBeenCalled();
+
+  request.mockClear();
+  await poll();
+  expect(urls()).toEqual([resolveUrl]);
+});
+
+it("counts a mismatch when applying the settled release ahead of a newer one", async () => {
+  seed([wing]);
+  applyCachedWfcdCategories();
+  resolved = `${major}.${minor}.${patch + 3}`;
+  const url = fileUrl(version, replacement.category);
+  routes.set(url, () => new Response(replacement.text.replace("new", "bad")));
+  await start();
+  expect(urls().at(-1)).toBe(url);
+  expect(readIndex().pending).toMatchObject({ version, mismatches: 1 });
+  expect(readIndex().failed).toBeUndefined();
+
+  stopWfcdFeedUpdates();
+  applyCachedWfcdCategories();
+  resolved = version;
+  await start();
+  expect(readIndex().pending.mismatches).toBe(2);
+});
+
+it.each([0, -1, 1.5, 3, "2", null])("drops a cached mismatch count of %j", async (mismatches) => {
+  seed([wing]);
+  const cached = readIndex();
+  cached.seenAt = Date.now() + 1;
+  cached.pending.mismatches = mismatches;
+  fs.writeFileSync(indexFile(), JSON.stringify(cached));
+  applyCachedWfcdCategories();
+  expect(readIndex().pending.mismatches).toBeUndefined();
+
+  routes.set(fileUrl(version, replacement.category), () => new Response(""));
+  await start();
+  expect(readIndex().pending.mismatches).toBe(1);
+  expect(readIndex().failed).toBeUndefined();
 });
 
 it.each(["network error", "HTTP 500"])("reuses verified files after a %s", async (failure) => {
@@ -512,13 +616,9 @@ it.each(["transient", "permanent"])(
     const since = Date.now() - day;
     const latest = `${major}.${minor}.${patch + 3}`;
     resolved = latest;
-    release(version, replacement, melee);
+    release(version, replacement, failure === "transient" ? melee : invalidMelee);
     const url = fileUrl(version, melee.category);
-    routes.set(url, () =>
-      failure === "transient"
-        ? new Response(null, { status: 500 })
-        : new Response(melee.text.replace("new", "bad")),
-    );
+    if (failure === "transient") routes.set(url, () => new Response(null, { status: 500 }));
     await start();
     expect(urls().at(-1)).toBe(url);
     expect(readIndex()).toMatchObject({ version: previous, pending: { version, since } });
@@ -526,7 +626,10 @@ it.each(["transient", "permanent"])(
       expect(readIndex().pending.staged).toEqual({ Archwing: replacement.entry });
       expect(readIndex().failed).toBeUndefined();
     } else {
-      expect(readIndex().failed).toEqual({ version, reason: "Arch-Melee: SHA-256 mismatch" });
+      expect(readIndex().failed).toEqual({
+        version,
+        reason: "Arch-Melee: Invalid category or row count",
+      });
     }
 
     stopWfcdFeedUpdates();

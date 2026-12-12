@@ -39,6 +39,7 @@ const RELEASE_AGE_MS = 24 * 60 * 60 * 1000;
 const RELEASE_SETTLE_MS = 6 * 60 * 60 * 1000;
 const RELEASE_SLACK_MS = 10 * 60 * 1000;
 const RAW_MAX_BYTES = 32 * 1024 * 1024;
+const MISMATCH_LIMIT = 3;
 
 type CategoryEntries = Partial<Record<WfcdFeedCategory, { hash: string; count: number }>>;
 
@@ -50,6 +51,7 @@ interface FeedIndex {
     seenAt: number;
     since: number;
     staged?: CategoryEntries;
+    mismatches?: number;
     skipIfSuperseded?: true;
   } | null;
   failed?: { version: string; reason: string };
@@ -161,13 +163,20 @@ export function applyCachedWfcdCategories(): void {
       (typeof pending?.since === "number" && pending.since > now);
     const pendingSeenAt = resetPending ? now : pending?.seenAt;
     if (pending && qualifies(pending.version) && validSeenAt(pendingSeenAt)) {
-      const { version, since } = pending;
+      const { version, since, mismatches } = pending;
       const staged = asRecord(pending.staged);
       index.pending = {
         version,
         seenAt: pendingSeenAt,
         since: !resetPending && validSeenAt(since) ? since : pendingSeenAt,
       };
+      if (
+        typeof mismatches === "number" &&
+        Number.isInteger(mismatches) &&
+        mismatches >= 1 &&
+        mismatches < MISMATCH_LIMIT
+      )
+        index.pending.mismatches = mismatches;
       if (pending.skipIfSuperseded === true) index.pending.skipIfSuperseded = true;
       if (staged) {
         const verified: CategoryEntries = {};
@@ -316,6 +325,7 @@ async function applyPending(
   const changed: WfcdFeedCategory[] = [];
   const staged: CategoryEntries = {};
   const downloaded: string[] = [];
+  let mismatches: number | undefined;
   try {
     const files = await listing(version);
     if (WFCD_FEED_CATEGORIES.some((category) => !index.categories[category]))
@@ -336,13 +346,30 @@ async function applyPending(
           next.categories[category] = cached;
         } else {
           const url = `${CDN}@${version}/data/json/${category}.json`;
-          const bytes = await withAbortTimeout(TIMEOUT_MS, async (signal) =>
-            readResponseBytes(await request(url, signal), size),
-          );
-          const result = await verify(bytes, { category, hash, size, file }, TIMEOUT_MS);
+          const bytes = await withAbortTimeout(TIMEOUT_MS, async (signal) => {
+            const response = await request(url, signal);
+            return readResponseBytes(response, size).catch((err: unknown) => {
+              if (err instanceof RangeError && err.message === "response body exceeds limit")
+                return null;
+              throw err;
+            });
+          });
+          const result: Awaited<ReturnType<typeof verify>> =
+            bytes === null
+              ? { ok: false, reason: "Size mismatch", mismatch: true }
+              : await verify(bytes, { category, hash, size, file }, TIMEOUT_MS);
           if (!result.ok) {
             const reason = `${category}: ${result.reason}`;
-            if (!result.permanent) throw new Error(reason);
+            if (result.mismatch) {
+              const count = (pending.mismatches ?? 0) + 1;
+              log.warn(`WFCD ${version} mismatch ${count}/${MISMATCH_LIMIT}: ${reason}`);
+              if (count < MISMATCH_LIMIT) {
+                mismatches = count;
+                throw new Error(reason);
+              }
+            } else if (!result.permanent) {
+              throw new Error(reason);
+            }
             const failed: FeedIndex = {
               ...index,
               pending: { version, seenAt: pending.seenAt, since: pending.since },
@@ -367,9 +394,10 @@ async function applyPending(
     // Retire old files only after the complete index is durable.
     writeIndex(next);
   } catch (err) {
-    if (nextPending || Object.keys(staged).length) {
+    if (nextPending || mismatches !== undefined || Object.keys(staged).length) {
       const verified = { ...pending.staged, ...staged };
       const retryPending = { ...pending, staged: verified };
+      if (mismatches !== undefined) retryPending.mismatches = mismatches;
       if (nextPending) retryPending.skipIfSuperseded = true;
       const retry = { ...index, pending: retryPending };
       try {
@@ -381,6 +409,7 @@ async function applyPending(
       index = retry;
       removeUnusedFiles(pending.staged, index.categories, verified);
     }
+    if (mismatches !== undefined) return;
     throw err;
   }
   const wasLive = index.version !== null;

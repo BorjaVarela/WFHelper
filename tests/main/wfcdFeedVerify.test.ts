@@ -72,8 +72,20 @@ describe("verifyAndStoreWfcdCategory", () => {
   });
 
   it.each([
-    ["wrong hash", { ...good, expected: { ...good.expected, hash: download("[]").expected.hash } }],
-    ["wrong size", { ...good, expected: { ...good.expected, size: good.expected.size + 1 } }],
+    ["SHA-256 mismatch", { ...good.expected, hash: download("[]").expected.hash }],
+    ["Size mismatch", { ...good.expected, size: good.expected.size + 1 }],
+  ] as const)("reports %s as a retryable mismatch and preserves the cache", (reason, expected) => {
+    fs.mkdirSync(path.dirname(file));
+    fs.writeFileSync(file, "previous");
+    expect(verifyAndStoreWfcdCategory(good.bytes, { ...expected, file })).toStrictEqual({
+      ok: false,
+      reason,
+      mismatch: true,
+    });
+    expect(fs.readFileSync(file, "utf8")).toBe("previous");
+  });
+
+  it.each([
     ["invalid UTF-8", download(Uint8Array.of(0xff))],
     ["invalid JSON", download("{")],
     ["non-array rows", download("{}")],
