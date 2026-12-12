@@ -40,6 +40,7 @@ const readIndex = () => JSON.parse(fs.readFileSync(indexFile(), "utf8"));
 
 const hour = 60 * 60 * 1000;
 const day = 24 * hour;
+const releaseSlack = 10 * 60 * 1000;
 const api = "https://data.jsdelivr.com/v1/packages/npm/@wfcd/items";
 const resolveUrl = `${api}/resolved?specifier=${major}`;
 const listingUrl = (v: string) => `${api}@${v}?structure=flat`;
@@ -347,7 +348,7 @@ it("goes live without a rebuild when every hash matches the bundle", async () =>
   expect(changed).not.toHaveBeenCalled();
 });
 
-it("waits 24 hours from first sighting across restarts", async () => {
+it("honors the release age and its tolerance across restarts", async () => {
   const seenAt = Date.now();
   await start();
   expect(readIndex()).toEqual({
@@ -358,17 +359,78 @@ it("waits 24 hours from first sighting across restarts", async () => {
   });
   expect(urls()).toEqual([resolveUrl]);
   stopWfcdFeedUpdates();
-  vi.setSystemTime(seenAt + day - 1);
+  vi.setSystemTime(seenAt + day - releaseSlack - 1);
   applyCachedWfcdCategories();
   await start();
   expect(urls()).toEqual([resolveUrl, resolveUrl]);
   expect(readIndex().pending.seenAt).toBe(seenAt);
   stopWfcdFeedUpdates();
-  vi.setSystemTime(seenAt + day);
+  vi.setSystemTime(seenAt + day - releaseSlack);
   await start();
   expect(readIndex().version).toBe(version);
   expect(changed).toHaveBeenCalledOnce();
   expect(onLive.mock.calls).toEqual([[false], [false], [false], [true]]);
+});
+
+it("applies on the 24-hour tick when the startup resolve takes longer", async () => {
+  const seenAt = Date.now();
+  const delay = 5;
+  request.mockImplementationOnce(async () => {
+    vi.advanceTimersByTime(delay);
+    return Response.json({ version: resolved });
+  });
+  await start();
+  expect(readIndex().pending).toEqual({ version, seenAt, since: seenAt });
+
+  vi.advanceTimersByTime(day / 4 - delay);
+  await start();
+  await poll();
+  await poll();
+  expect(urls()).toEqual(Array(4).fill(resolveUrl));
+
+  await poll();
+  expect(Date.now()).toBe(seenAt + day);
+  expect(readIndex()).toMatchObject({ version, seenAt, pending: null });
+  expect(changed).toHaveBeenCalledOnce();
+});
+
+it("resets future cached timestamps and applies the pending release 24 hours after load", async () => {
+  const loadedAt = Date.now();
+  const future = loadedAt + 365 * day;
+  seed([wing]);
+  const cached = readIndex();
+  cached.seenAt = future;
+  cached.pending.since = future;
+  cached.pending.seenAt = future;
+  fs.writeFileSync(indexFile(), JSON.stringify(cached));
+
+  applyCachedWfcdCategories();
+  expect(getOverride("Archwing")?.publishedAt).toBeNull();
+  expect(readIndex()).toMatchObject({
+    version: previous,
+    seenAt: null,
+    pending: { version, since: loadedAt, seenAt: loadedAt },
+  });
+  await start();
+  for (let i = 0; i < 3; i++) await poll();
+  expect(urls()).toEqual(Array(4).fill(resolveUrl));
+
+  await poll();
+  expect(Date.now()).toBe(loadedAt + day);
+  expect(readIndex()).toMatchObject({ version, seenAt: loadedAt, pending: null });
+});
+
+it("persists reset pending timestamps before resolving after a clock rollback", async () => {
+  await start();
+  const now = Date.now() - 365 * day;
+  vi.setSystemTime(now - day / 4);
+  request.mockRejectedValueOnce(new Error("offline"));
+  await poll();
+  expect(readIndex().pending).toEqual({ version, since: now, seenAt: now });
+  expect(urls()).toEqual([resolveUrl, resolveUrl]);
+
+  for (let i = 0; i < 4; i++) await poll();
+  expect(readIndex()).toMatchObject({ version, seenAt: now, pending: null });
 });
 
 it("uses the first sighting as the override date after applying and reloading", async () => {
@@ -400,13 +462,13 @@ it("keeps the first sighting across releases 12 hours apart and waits for the la
   const seenAt = Date.now();
   await start();
   stopWfcdFeedUpdates();
-  vi.setSystemTime(seenAt + 6 * hour - 1);
+  vi.setSystemTime(seenAt + 6 * hour - releaseSlack - 1);
   await start();
   expect(readIndex().version).toBeNull();
   expect(readIndex().pending).toEqual({ version: resolved, seenAt, since });
   expect(urls()).toEqual(Array(4).fill(resolveUrl));
   stopWfcdFeedUpdates();
-  vi.setSystemTime(seenAt + 6 * hour);
+  vi.setSystemTime(seenAt + 6 * hour - releaseSlack);
   await start();
   expect(readIndex().version).toBe(resolved);
   expect(getOverride("Archwing")?.publishedAt).toBe(new Date(seenAt).toISOString());

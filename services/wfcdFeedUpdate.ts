@@ -37,6 +37,7 @@ const CDN = "https://cdn.jsdelivr.net/npm/@wfcd/items";
 const HEADERS = { Accept: "application/json", "Accept-Encoding": "gzip, deflate, br" };
 const RELEASE_AGE_MS = 24 * 60 * 60 * 1000;
 const RELEASE_SETTLE_MS = 6 * 60 * 60 * 1000;
+const RELEASE_SLACK_MS = 10 * 60 * 1000;
 const RAW_MAX_BYTES = 32 * 1024 * 1024;
 
 type CategoryEntries = Partial<Record<WfcdFeedCategory, { hash: string; count: number }>>;
@@ -140,6 +141,7 @@ function removeUnusedFiles(entries: CategoryEntries | undefined, ...retained: Ca
 }
 
 export function applyCachedWfcdCategories(): void {
+  const now = Date.now();
   index = { version: null, seenAt: null, pending: null, categories: {} };
   const file = userDataPath(CACHE, "index.json");
   try {
@@ -148,10 +150,18 @@ export function applyCachedWfcdCategories(): void {
     const entries = asRecord(doc?.categories);
     if (!doc || !entries) throw new Error("Missing WFCD categories");
     const pending = asRecord(doc.pending);
-    if (pending && qualifies(pending.version) && validSeenAt(pending.seenAt)) {
-      const { version, seenAt, since } = pending;
+    const resetPending =
+      (typeof pending?.seenAt === "number" && pending.seenAt > now) ||
+      (typeof pending?.since === "number" && pending.since > now);
+    const pendingSeenAt = resetPending ? now : pending?.seenAt;
+    if (pending && qualifies(pending.version) && validSeenAt(pendingSeenAt)) {
+      const { version, since } = pending;
       const staged = asRecord(pending.staged);
-      index.pending = { version, seenAt, since: validSeenAt(since) ? since : seenAt };
+      index.pending = {
+        version,
+        seenAt: pendingSeenAt,
+        since: !resetPending && validSeenAt(since) ? since : pendingSeenAt,
+      };
       if (staged) {
         const verified: CategoryEntries = {};
         for (const category of WFCD_FEED_CATEGORIES) {
@@ -179,10 +189,12 @@ export function applyCachedWfcdCategories(): void {
       qualifies(doc.version) &&
       files.every((source) => fs.statSync(source, { throwIfNoEntry: false })?.isFile())
     ) {
-      const seenAt = validSeenAt(doc.seenAt) ? doc.seenAt : null;
+      const seenAt = validSeenAt(doc.seenAt) && doc.seenAt <= now ? doc.seenAt : null;
       index = { ...index, version: doc.version, seenAt, categories };
       WFCD_FEED_CATEGORIES.forEach(applyOverride);
-    } else if (doc.version || files.length) {
+      if ((resetPending && index.pending) || (typeof doc.seenAt === "number" && doc.seenAt > now))
+        writeIndex(index);
+    } else if ((resetPending && index.pending) || doc.version || files.length) {
       writeIndex(index);
       removeUnusedFiles(categories, index.pending?.staged ?? {});
     }
@@ -238,6 +250,15 @@ async function preloadAndNotify(changed: WfcdFeedCategory[]): Promise<void> {
 }
 
 async function refresh(verify: typeof runWfcdVerifyWorker): Promise<void> {
+  const now = Date.now();
+  let pending = index.pending;
+  if (pending && (pending.since > now || pending.seenAt > now)) {
+    pending = { ...pending, since: now, seenAt: now };
+    const next = { ...index, pending };
+    writeIndex(next);
+    index = next;
+    log.info(`Reset future WFCD timestamps for ${pending.version}`);
+  }
   const bundled = readWfcdVersion();
   if (!isWfcdVersion(bundled)) return;
   const resolved = await metadata(`${API}/resolved?specifier=${bundled.split(".")[0]}`, 16 * 1024);
@@ -247,8 +268,6 @@ async function refresh(verify: typeof runWfcdVerifyWorker): Promise<void> {
   if (index.failed && compareWfcdVersions(version, index.failed.version) <= 0) return;
 
   // jsDelivr has no publish time. Persist the first sighting across restarts.
-  const now = Date.now();
-  const pending = index.pending;
   if (pending?.version !== version) {
     const next: FeedIndex = {
       ...index,
@@ -263,7 +282,11 @@ async function refresh(verify: typeof runWfcdVerifyWorker): Promise<void> {
     }
     return;
   }
-  if (now - pending.since < RELEASE_AGE_MS || now - pending.seenAt < RELEASE_SETTLE_MS) return;
+  if (
+    now - pending.since < RELEASE_AGE_MS - RELEASE_SLACK_MS ||
+    now - pending.seenAt < RELEASE_SETTLE_MS - RELEASE_SLACK_MS
+  )
+    return;
 
   const files = await listing(version);
   if (WFCD_FEED_CATEGORIES.some((category) => !index.categories[category]))
