@@ -69,6 +69,7 @@ const wing = fixture("Archwing", "old");
 const replacement = fixture("Archwing", "new");
 const melee = fixture("Arch-Melee", "new");
 const invalidMelee = fixture("Arch-Melee", "new", 0);
+const relics = fixture("Relics", "live");
 type Fixture = ReturnType<typeof fixture>;
 
 function seed(
@@ -527,6 +528,99 @@ it("drops a lower pending version when the applied version resolves again", asyn
   expect(urls()).toEqual([resolveUrl, resolveUrl]);
   expect(changed).not.toHaveBeenCalled();
 });
+
+it.each(["forward", "downward"])(
+  "repairs rejected Relics when the applied version resolves with a %s pending version",
+  async (direction) => {
+    const candidate = direction === "forward" ? `${major}.${minor}.${patch + 3}` : previous;
+    seed([wing, relics], version, candidate);
+    const cached = readIndex();
+    const now = Date.now();
+    cached.pending = {
+      ...cached.pending,
+      seenAt: now,
+      since: now,
+      staged: { Relics: relics.entry },
+      mismatches: 1,
+    };
+    fs.writeFileSync(indexFile(), JSON.stringify(cached));
+    applyCachedWfcdCategories();
+    const activeWing = getOverride(wing.category);
+    resolved = candidate;
+    await start();
+
+    fs.truncateSync(relics.file(), 1);
+    data.preloadWfcdCategory(relics.category);
+    expect(getOverride(relics.category)).toBeNull();
+    resolved = version;
+    release(version, wing, relics);
+    request.mockClear();
+    await poll();
+
+    expect(urls()).toEqual([resolveUrl, listingUrl(version), fileUrl(version, relics.category)]);
+    expect(verify).toHaveBeenCalledOnce();
+    expect(getOverride(wing.category)).toBe(activeWing);
+    expect(getOverride(relics.category)?.file).toBe(relics.file());
+    expect(JSON.parse(fs.readFileSync(relics.file(), "utf8"))).toHaveLength(relics.entry.count);
+    expect(readIndex().pending).toEqual(direction === "forward" ? cached.pending : null);
+    expect(changed).toHaveBeenCalledOnce();
+    expect(onLive.mock.calls).toEqual([[true], [false], [true]]);
+  },
+);
+
+it("reports only live state changes across refreshes", async () => {
+  seed([relics], version, null);
+  applyCachedWfcdCategories();
+  await start();
+  await poll();
+  await poll();
+
+  expect(onLive.mock.calls).toEqual([[true]]);
+  expect(urls()).toEqual([resolveUrl, resolveUrl, resolveUrl]);
+
+  fs.truncateSync(relics.file(), 1);
+  data.preloadWfcdCategory(relics.category);
+  request.mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("offline"));
+  await poll();
+  await poll();
+  expect(onLive.mock.calls).toEqual([[true], [false]]);
+});
+
+it.each(["fetch error", "mismatch"])(
+  "keeps the index intact and retries after a repair %s",
+  async (failure) => {
+    seed([wing, relics]);
+    const { seenAt } = readIndex().pending;
+    applyCachedWfcdCategories();
+    resolved = previous;
+    await start();
+
+    for (const f of [wing, relics]) {
+      fs.truncateSync(f.file(), 1);
+      data.preloadWfcdCategory(f.category);
+      expect(getOverride(f.category)).toBeNull();
+    }
+    const before = fs.readFileSync(indexFile());
+    release(previous, wing, relics);
+    const url = fileUrl(previous, relics.category);
+    routes.set(url, () =>
+      failure === "fetch error" ? new Response(null, { status: 500 }) : new Response("[]"),
+    );
+    await poll();
+
+    expect(urls().at(-1)).toBe(url);
+    expect(fs.readFileSync(indexFile())).toEqual(before);
+    expect(changed).not.toHaveBeenCalled();
+    expect(onLive.mock.calls).toEqual([[true], [false]]);
+
+    release(previous, wing, relics);
+    await poll();
+    expect(getOverride(relics.category)?.file).toBe(relics.file());
+    expect(readIndex().pending).toEqual({ version, seenAt, since: seenAt });
+    expect(changed).toHaveBeenCalledOnce();
+    expect(onLive.mock.calls).toEqual([[true], [false], [true]]);
+  },
+);
 
 it("persists clearing a higher failed marker before retrying a lower release", async () => {
   seed([replacement], version, previous);
