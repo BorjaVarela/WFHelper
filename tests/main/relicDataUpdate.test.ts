@@ -3,8 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { wfcdRelicRelease } from "../fixtures/wfcdRelicRelease";
 import { readWfcdItems } from "../../services/bundledGameData";
 import { isNewerVersion, validateRelicDataDoc } from "../../services/relicDataUpdate";
+import { verifyAndStoreWfcdCategory } from "../../services/wfcdFeedVerify";
 
 const state = vi.hoisted(() => ({ userData: "", bundledVersion: "1.1276.6" as string | null }));
 
@@ -359,6 +361,72 @@ describe("relic data updates", () => {
     expect(JSON.parse(fs.readFileSync(cacheFile(), "utf8"))).toEqual({ etag: '"r1"', doc: null });
   });
 
+  it("retires the polling and cache, and can start and apply the same version again", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const { update, relics } = await freshModules();
+    const body = JSON.stringify(doc("1.1277.0"));
+    const request = stubFetch(() => new Response(body, { headers: { etag: '"r1"' } }));
+    const rebuilt = vi.fn();
+
+    try {
+      await update.startRelicDataUpdates(rebuilt);
+      expect(relics.getRelicDatabase().groups["Axi Z99"]).toBeDefined();
+      expect(fs.existsSync(cacheFile())).toBe(true);
+
+      expect(update.retireRelicDataUpdates()).toBe(true);
+      expect(update.retireRelicDataUpdates()).toBe(false);
+      expect(rebuilt).toHaveBeenCalledTimes(1);
+      expect(relics.getRelicDataInfo().source).toBe("bundled");
+      expect(relics.getRelicDatabase().groups["Axi Z99"]).toBeUndefined();
+      expect(fs.existsSync(cacheFile())).toBe(false);
+      vi.advanceTimersByTime(6 * 60 * 60 * 1000);
+      expect(request).toHaveBeenCalledTimes(1);
+
+      await update.startRelicDataUpdates(rebuilt);
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(new Headers(request.mock.calls[1][1]?.headers).has("If-None-Match")).toBe(false);
+      expect(rebuilt).toHaveBeenCalledTimes(2);
+      expect(relics.getRelicDatabase().groups["Axi Z99"]).toBeDefined();
+      expect(fs.existsSync(cacheFile())).toBe(true);
+    } finally {
+      update.stopRelicDataUpdates();
+    }
+  });
+
+  it.each(["retireRelicDataUpdates", "stopRelicDataUpdates"] as const)(
+    "%s prevents a stale request from applying or replacing the cache after restart",
+    async (stop) => {
+      const { update, relics } = await freshModules();
+      let finish!: (response: Response) => void;
+      const pending = new Promise<Response>((resolve) => {
+        finish = resolve;
+      });
+      const request = stubFetch(() => Response.json(doc("1.1277.0", [])));
+      request.mockImplementationOnce(() => pending);
+      const staleRebuild = vi.fn();
+      const stale = update.startRelicDataUpdates(staleRebuild);
+      try {
+        await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+        update[stop]();
+        const rebuilt = vi.fn();
+        const restarted = update.startRelicDataUpdates(rebuilt);
+        expect(restarted).not.toBe(stale);
+        await restarted;
+        const cache = fs.readFileSync(cacheFile(), "utf8");
+
+        finish(Response.json(doc("1.1277.1")));
+        await stale;
+        expect(staleRebuild).not.toHaveBeenCalled();
+        expect(rebuilt).toHaveBeenCalledTimes(1);
+        expect(relics.getRelicDataInfo().version).toBe("1.1277.0");
+        expect(relics.getRelicDatabase().groups["Axi Z99"]).toBeUndefined();
+        expect(fs.readFileSync(cacheFile(), "utf8")).toBe(cache);
+      } finally {
+        update.stopRelicDataUpdates();
+      }
+    },
+  );
+
   it.each([
     ["404", () => new Response('{"ok":false,"error":"wfcd_relics_not_ready"}', { status: 404 })],
     ["a network failure", () => Promise.reject(new Error("offline"))],
@@ -385,4 +453,89 @@ describe("relic data updates", () => {
       expect(relics.getRelicDatabase().groups["Axi C12"]).toBeDefined();
     },
   );
+});
+
+it("retires legacy relics and keeps the jsDelivr release after a 404", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  vi.stubEnv("VITE_WFM_BACKEND_URL", "https://feed.test");
+  const { update, relics } = await freshModules();
+  const feed = await import("../../services/wfcdFeedUpdate");
+  const interval = 6 * 60 * 60 * 1000;
+  const legacy = doc("1.1277.0");
+  const cache = JSON.stringify({ etag: '"legacy"', doc: legacy });
+  fs.writeFileSync(cacheFile(), cache);
+  const feedOnly = {
+    ...INVENTED_RELIC,
+    name: "Axi Z98 Intact",
+    uniqueName: INVENTED_RELIC.uniqueName.replace("Z99", "Z98"),
+  };
+  const version = "1.1278.0";
+  const routes = wfcdRelicRelease(version, feedOnly, state.bundledVersion!);
+  let status = 200;
+  const request = vi.fn(async (url: string, init?: FetchInit) => {
+    if (url === "https://feed.test/v1/wfcd-relics") {
+      return new Headers(init?.headers).has("If-None-Match")
+        ? new Response(null, { status: 304 })
+        : Response.json(legacy, { headers: { etag: '"legacy"' } });
+    }
+    if (!routes.has(url)) throw new Error("Unexpected request: " + url);
+    return status === 200 ? Response.json(routes.get(url)) : new Response(null, { status });
+  });
+  vi.stubGlobal("fetch", request);
+  const legacyPolls = () =>
+    request.mock.calls.filter(([url]) => url === "https://feed.test/v1/wfcd-relics").length;
+  const onRelicDataUpdated = vi.fn(() => relics.getRelicDatabase());
+  let legacyRun: Promise<void> | undefined;
+  const onLive = (live: boolean) => {
+    if (!live) {
+      legacyRun = update.startRelicDataUpdates(onRelicDataUpdated);
+    } else if (update.retireRelicDataUpdates()) {
+      onRelicDataUpdated();
+    }
+  };
+  const startFeed = () =>
+    feed.startWfcdFeedUpdates(
+      () => {
+        relics.invalidateRelicDatabase();
+        onRelicDataUpdated();
+      },
+      async (bytes, job) => verifyAndStoreWfcdCategory(bytes, job),
+      onLive,
+    );
+  const poll = async () => {
+    vi.advanceTimersByTime(interval);
+    await startFeed();
+  };
+
+  try {
+    feed.applyCachedWfcdCategories();
+    await startFeed();
+    await legacyRun;
+    expect(legacyPolls()).toBe(1);
+    expect(fs.readFileSync(cacheFile(), "utf8")).toBe(cache);
+    expect(relics.getRelicDataInfo().version).toBe(legacy.version);
+    expect(relics.getRelicDatabase().groups["Axi Z99"]).toBeDefined();
+
+    vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000);
+    await poll();
+    expect(fs.existsSync(cacheFile())).toBe(false);
+    expect(relics.getRelicDataInfo()).toEqual({ version, source: "downloaded", publishedAt: null });
+    expect(relics.getRelicDatabase().groups["Axi Z98"]).toBeDefined();
+    expect(relics.getRelicDatabase().groups["Axi Z99"]).toBeUndefined();
+    const before = legacyPolls();
+    await poll();
+    expect(legacyPolls()).toBe(before);
+
+    status = 404;
+    await poll();
+    expect(legacyPolls()).toBe(before);
+    expect(fs.existsSync(cacheFile())).toBe(false);
+    expect(relics.getRelicDataInfo().version).toBe(version);
+    expect(relics.getRelicDatabase().groups["Axi Z98"]).toBeDefined();
+    expect(relics.getRelicDatabase().groups["Axi Z99"]).toBeUndefined();
+  } finally {
+    feed.stopWfcdFeedUpdates();
+    update.stopRelicDataUpdates();
+    vi.unstubAllEnvs();
+  }
 });
