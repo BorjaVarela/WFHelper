@@ -10,7 +10,7 @@ vi.mock("../../services/publicExportSource", () => ({
 
 import { setGameLocale } from "../../services/gameLocale";
 import { buildDatabase, getRendererLookup, toIconMirrorUrl } from "../../services/itemDatabase";
-import { borrowedIconUrl } from "../../services/itemIconFallbacks";
+import { borrowedIconUrl, readBoosterIconSources } from "../../services/itemIconFallbacks";
 import { parseInventory } from "../../src/lib/inventory.js";
 import type {} from "../../src/types/global.js";
 import type { ItemDbEntry } from "../../src/types/inventory.js";
@@ -21,6 +21,15 @@ const DETHCUBE = "/Lotus/Types/Sentinels/SentinelPowersuits/DethCubePowerSuit";
 const TRAINING = "/Lotus/Weapons/Sentients/OperatorAmplifiers/SentTrainingAmplifier";
 const AMP = `${TRAINING}/OperatorTrainingAmpWeapon`;
 const PRISM = `${TRAINING}/SentAmpTrainingBarrel`;
+
+describe("readBoosterIconSources", () => {
+  it("reads the affinity booster icon source from the export", () => {
+    const booster = "/Lotus/Types/StoreItems/Boosters/AffinityBoosterStoreItem";
+    expect(readBoosterIconSources()[booster]).toBe(
+      "https://browse.wf/Lotus/Interface/Icons/StoreIcons/Boosters/AffinityBooster.png",
+    );
+  });
+});
 
 describe("borrowedIconUrl", () => {
   const items = {

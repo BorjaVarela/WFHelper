@@ -8,22 +8,15 @@ import { fallbackNameFromUniqueName, sanitizeDisplayName } from "../config/share
 import { wfcdDropOrderKey } from "../config/shared/dropOrder";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import { normalizeDucats } from "../config/shared/numeric";
-import { asRecord } from "../config/shared/objectValidation";
 import { normalizeWfmSlug } from "../config/shared/wfm";
 import type { MarketAcquisition } from "../config/shared/marketAcquisition";
 import { WIKI_ITEM_ART } from "../config/shared/wikiItemArt";
 import { WIKI_MOD_ART, WIKI_MOD_ART_BY_NAME } from "../config/shared/wikiModArt";
-import {
-  readPepDict,
-  readPepExport,
-  readWfcdItems,
-  scanPepExport,
-  type WfcdItem,
-} from "./bundledGameData";
+import { readPepDict, readPepExport, readWfcdItems, type WfcdItem } from "./bundledGameData";
 import { isRelicVaulted } from "./relicVaulting";
 import { getGameLocale, isLocalizingNames, localizeName } from "./gameLocale";
 import { composeKeylessPrimeName } from "./primeNameFallback";
-import { borrowedIconUrl, UNLISTED_ITEMS } from "./itemIconFallbacks";
+import { borrowedIconUrl, readBoosterIconSources, UNLISTED_ITEMS } from "./itemIconFallbacks";
 import * as publicExportSource from "./publicExportSource";
 import { correctedDropRarity } from "./relicRarity";
 import { withScope } from "./logger";
@@ -249,11 +242,6 @@ function loadDict(): Readonly<Record<string, string>> {
   return {};
 }
 
-function resolveIcon(iconPath: unknown): string | null {
-  if (typeof iconPath !== "string" || !iconPath) return null;
-  return BROWSE_WF + iconPath;
-}
-
 function loadPublicExportPlus(): number {
   try {
     const dict = loadDict();
@@ -266,6 +254,11 @@ function loadPublicExportPlus(): number {
       if (typeof nameKey !== "string" || !nameKey) return null;
       if (!nameKey.startsWith("/")) return nameKey;
       return dict[nameKey] || null;
+    }
+
+    function resolveIcon(iconPath: string | null | undefined): string | null {
+      if (!iconPath) return null;
+      return BROWSE_WF + iconPath;
     }
 
     const VOID_PROJECTION_RE = /VoidProjection/i;
@@ -719,12 +712,11 @@ function resolveAllImages(): void {
     pending.push(uniqueName);
   }
 
-  const boosters = scanPepExport("ExportBoosters");
+  const boosterSources = readBoosterIconSources();
   for (const uniqueName of pending) {
     const item = itemsByUniqueName[uniqueName];
-    const boosterIcon = resolveIcon(asRecord(boosters?.[uniqueName])?.icon);
-    if (boosterIcon) {
-      item.imageUrl = toIconMirrorUrl(boosterIcon);
+    if (boosterSources[uniqueName]) {
+      item.imageUrl = toIconMirrorUrl(boosterSources[uniqueName]);
       browseWfSourced++;
       continue;
     }

@@ -1,3 +1,6 @@
+import { asRecord } from "../config/shared/objectValidation";
+import { scanPepExport } from "./bundledGameData";
+
 const DETHCUBE = "/Lotus/Types/Sentinels/SentinelPowersuits/DethCubePowerSuit";
 const TRAINING = "/Lotus/Weapons/Sentients/OperatorAmplifiers/SentTrainingAmplifier";
 
@@ -19,6 +22,19 @@ export const UNLISTED_ITEMS = [
     iconFrom: `${TRAINING}/SentAmpTrainingBarrel`,
   },
 ] as const;
+
+export function readBoosterIconSources(): Record<string, string> {
+  // Read DE's booster export here because the item database does not load it.
+  const boosters = scanPepExport("ExportBoosters");
+  const sources: Record<string, string> = Object.create(null);
+  for (const [uniqueName, row] of Object.entries(boosters ?? {})) {
+    const icon = asRecord(row)?.icon;
+    if (typeof icon === "string" && icon) {
+      sources[uniqueName] = "https://browse.wf" + icon;
+    }
+  }
+  return sources;
+}
 
 export function borrowedIconUrl(
   uniqueName: string,
