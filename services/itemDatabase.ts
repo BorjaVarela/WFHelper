@@ -663,12 +663,14 @@ function loadWfcdItems(): number {
 }
 
 function addUnlistedItems(): void {
-  for (const { uniqueName, name } of UNLISTED_ITEMS) {
+  for (const row of UNLISTED_ITEMS) {
+    const { uniqueName, name, category } = row;
     if (itemsByUniqueName[uniqueName]) continue;
     itemsByUniqueName[uniqueName] = {
       name,
-      category: "Misc",
-      imageUrl: null,
+      category,
+      ...("type" in row ? { type: row.type } : {}),
+      imageUrl: wikiCardArtUrl(uniqueName, category, name),
       isPrime: false,
       masteryReq: 0,
       masterable: false,

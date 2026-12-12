@@ -9,16 +9,21 @@ export const UNLISTED_ITEMS = [
   {
     uniqueName: "/Lotus/Types/Sentinels/SentinelPrecepts/BoomStick",
     name: "Boom Stick",
+    category: "Mod",
+    type: "Companion Mod",
     iconFrom: DETHCUBE,
   },
   {
     uniqueName: "/Lotus/Types/Sentinels/SentinelPrecepts/SwiftDeth",
     name: "Swift Deth",
+    category: "Mod",
+    type: "Companion Mod",
     iconFrom: DETHCUBE,
   },
   {
     uniqueName: `${TRAINING}/OperatorTrainingAmpWeapon`,
     name: "Mote Amp",
+    category: "Misc",
     iconFrom: `${TRAINING}/SentAmpTrainingBarrel`,
   },
 ] as const;

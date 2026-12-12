@@ -17,6 +17,7 @@ import type { ItemDbEntry } from "../../src/types/inventory.js";
 
 const BOOM = "/Lotus/Types/Sentinels/SentinelPrecepts/BoomStick";
 const SWIFT = "/Lotus/Types/Sentinels/SentinelPrecepts/SwiftDeth";
+const VAPORIZE = "/Lotus/Types/Sentinels/SentinelPrecepts/Vaporize";
 const DETHCUBE = "/Lotus/Types/Sentinels/SentinelPowersuits/DethCubePowerSuit";
 const TRAINING = "/Lotus/Weapons/Sentients/OperatorAmplifiers/SentTrainingAmplifier";
 const AMP = `${TRAINING}/OperatorTrainingAmpWeapon`;
@@ -70,7 +71,6 @@ beforeAll(() => {
 describe("unlisted inventory items", () => {
   it.each([
     [BOOM, "Boom Stick", DETHCUBE],
-    [SWIFT, "Swift Deth", DETHCUBE],
     [AMP, "Mote Amp", PRISM],
   ])("provides the name and borrowed icon for %s", (key, name, source) => {
     const lookup = getRendererLookup();
@@ -78,7 +78,18 @@ describe("unlisted inventory items", () => {
     expect(lookup[key]).toMatchObject({ name, imageUrl: lookup[source].imageUrl });
   });
 
-  it("shows the prism and companion icons on the inventory cards", () => {
+  it("provides Swift Deth's framed mod card", () => {
+    const mirrorBaseUrl = (
+      process.env.WFHELPER_ICON_MIRROR_URL || "https://assets.wfhelper.com"
+    ).replace(/\/+$/, "");
+    expect(getRendererLookup()[SWIFT]).toMatchObject({
+      name: "Swift Deth",
+      imageUrl: `${mirrorBaseUrl}/mod-art/SwiftDethMod.webp`,
+      cardArt: true,
+    });
+  });
+
+  it("shows the inventory artwork and groups the precepts with Vaporize", () => {
     const lookup = getRendererLookup();
     const cards = parseInventory(
       {
@@ -92,7 +103,11 @@ describe("unlisted inventory items", () => {
             ],
           },
         ],
-        RawUpgrades: [{ ItemType: BOOM, ItemCount: 1 }],
+        RawUpgrades: [
+          { ItemType: BOOM, ItemCount: 1 },
+          { ItemType: SWIFT, ItemCount: 1 },
+          { ItemType: VAPORIZE, ItemCount: 1 },
+        ],
       },
       lookup as unknown as Record<string, ItemDbEntry>,
     );
@@ -100,10 +115,20 @@ describe("unlisted inventory items", () => {
       name: "Mote Amp",
       imageUrl: lookup[PRISM].imageUrl,
     });
+    const vaporize = cards.find((card) => card.internalName === VAPORIZE);
+    expect(vaporize).toMatchObject({ categoryLabel: "Mod" });
     expect(cards.find((card) => card.internalName === BOOM)).toMatchObject({
       name: "Boom Stick",
       imageUrl: lookup[DETHCUBE].imageUrl,
-      categoryLabel: "Misc",
+      categoryLabel: "Mod",
+      inventoryGroup: vaporize?.inventoryGroup,
+    });
+    expect(cards.find((card) => card.internalName === SWIFT)).toMatchObject({
+      name: "Swift Deth",
+      imageUrl: lookup[SWIFT].imageUrl,
+      cardArt: true,
+      categoryLabel: "Mod",
+      inventoryGroup: vaporize?.inventoryGroup,
     });
   });
 });
