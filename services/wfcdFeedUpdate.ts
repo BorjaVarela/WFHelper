@@ -45,7 +45,13 @@ type CategoryEntries = Partial<Record<WfcdFeedCategory, { hash: string; count: n
 interface FeedIndex {
   version: string | null;
   seenAt: number | null;
-  pending: { version: string; seenAt: number; since: number; staged?: CategoryEntries } | null;
+  pending: {
+    version: string;
+    seenAt: number;
+    since: number;
+    staged?: CategoryEntries;
+    skipIfSuperseded?: true;
+  } | null;
   failed?: { version: string; reason: string };
   categories: CategoryEntries;
 }
@@ -162,6 +168,7 @@ export function applyCachedWfcdCategories(): void {
         seenAt: pendingSeenAt,
         since: !resetPending && validSeenAt(since) ? since : pendingSeenAt,
       };
+      if (pending.skipIfSuperseded === true) index.pending.skipIfSuperseded = true;
       if (staged) {
         const verified: CategoryEntries = {};
         for (const category of WFCD_FEED_CATEGORIES) {
@@ -267,6 +274,21 @@ async function refresh(verify: typeof runWfcdVerifyWorker): Promise<void> {
     return;
   if (index.failed && compareWfcdVersions(version, index.failed.version) <= 0) return;
 
+  if (
+    pending &&
+    now - pending.since >= RELEASE_AGE_MS - RELEASE_SLACK_MS &&
+    now - pending.seenAt >= RELEASE_SETTLE_MS - RELEASE_SLACK_MS
+  ) {
+    if (pending.version === version) return applyPending(pending, null, bundled, verify);
+    if (
+      !pending.skipIfSuperseded &&
+      compareWfcdVersions(version, pending.version) > 0 &&
+      (!index.version || compareWfcdVersions(pending.version, index.version) > 0) &&
+      (!index.failed || compareWfcdVersions(pending.version, index.failed.version) > 0)
+    )
+      return applyPending(pending, { version, seenAt: now, since: now }, bundled, verify);
+  }
+
   // jsDelivr has no publish time. Persist the first sighting across restarts.
   if (pending?.version !== version) {
     const next: FeedIndex = {
@@ -280,23 +302,25 @@ async function refresh(verify: typeof runWfcdVerifyWorker): Promise<void> {
       log.info(`WFCD pending ${pending.version} replaced by ${version}`);
       removeUnusedFiles(pending.staged, index.categories);
     }
-    return;
   }
-  if (
-    now - pending.since < RELEASE_AGE_MS - RELEASE_SLACK_MS ||
-    now - pending.seenAt < RELEASE_SETTLE_MS - RELEASE_SLACK_MS
-  )
-    return;
+}
 
-  const files = await listing(version);
-  if (WFCD_FEED_CATEGORIES.some((category) => !index.categories[category]))
-    bundledListing ??= await listing(bundled);
-
-  const next: FeedIndex = { version, seenAt: pending.seenAt, pending: null, categories: {} };
+async function applyPending(
+  pending: NonNullable<FeedIndex["pending"]>,
+  nextPending: FeedIndex["pending"],
+  bundled: string,
+  verify: typeof runWfcdVerifyWorker,
+): Promise<void> {
+  const { version, seenAt } = pending;
+  const next: FeedIndex = { version, seenAt, pending: nextPending, categories: {} };
   const changed: WfcdFeedCategory[] = [];
   const staged: CategoryEntries = {};
   const downloaded: string[] = [];
   try {
+    const files = await listing(version);
+    if (WFCD_FEED_CATEGORIES.some((category) => !index.categories[category]))
+      bundledListing ??= await listing(bundled);
+
     for (const category of WFCD_FEED_CATEGORIES) {
       const previous = index.categories[category];
       const { hash, size } = files[category];
@@ -343,9 +367,11 @@ async function refresh(verify: typeof runWfcdVerifyWorker): Promise<void> {
     // Retire old files only after the complete index is durable.
     writeIndex(next);
   } catch (err) {
-    if (Object.keys(staged).length) {
+    if (nextPending || Object.keys(staged).length) {
       const verified = { ...pending.staged, ...staged };
-      const retry = { ...index, pending: { ...pending, staged: verified } };
+      const retryPending = { ...pending, staged: verified };
+      if (nextPending) retryPending.skipIfSuperseded = true;
+      const retry = { ...index, pending: retryPending };
       try {
         writeIndex(retry);
       } catch (writeErr) {

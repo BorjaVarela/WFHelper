@@ -447,30 +447,137 @@ it("uses the first sighting as the override date after applying and reloading", 
   expect(getOverride("Archwing")?.publishedAt).toBe(publishedAt);
 });
 
-it("keeps the first sighting across releases 12 hours apart and waits for the latest to settle", async () => {
+it("applies settled releases in order when each daily launch finds a newer patch", async () => {
+  const firstSeenAt = Date.now();
+  const latest = `${major}.${minor}.${patch + 3}`;
+  resolved = previous;
+  release(previous, wing);
+  await start();
+  expect(readIndex()).toMatchObject({
+    version: null,
+    pending: { version: previous, seenAt: firstSeenAt, since: firstSeenAt },
+  });
+  expect(urls()).toEqual([resolveUrl]);
+
+  stopWfcdFeedUpdates();
+  const secondSeenAt = firstSeenAt + day;
+  vi.setSystemTime(secondSeenAt);
+  resolved = version;
+  applyCachedWfcdCategories();
+  request.mockClear();
+  const writes = vi.spyOn(atomic, "writeFileAtomicSync");
+  await start();
+  const secondIndex = {
+    version: previous,
+    seenAt: firstSeenAt,
+    pending: { version, seenAt: secondSeenAt, since: secondSeenAt },
+    categories: { Archwing: wing.entry },
+  };
+  expect(readIndex()).toEqual(secondIndex);
+  expect(writes.mock.calls.filter(([file]) => file === indexFile())).toHaveLength(1);
+  expect(urls()).toEqual([
+    resolveUrl,
+    listingUrl(previous),
+    listingUrl(bundled),
+    fileUrl(previous, wing.category),
+  ]);
+
+  stopWfcdFeedUpdates();
+  const thirdSeenAt = secondSeenAt + day;
+  vi.setSystemTime(thirdSeenAt);
+  resolved = latest;
+  applyCachedWfcdCategories();
+  request.mockClear();
+  await start();
+  expect(readIndex()).toEqual({
+    version,
+    seenAt: secondSeenAt,
+    pending: { version: latest, seenAt: thirdSeenAt, since: thirdSeenAt },
+    categories: { Archwing: replacement.entry },
+  });
+  expect(urls()).toEqual([
+    resolveUrl,
+    listingUrl(version),
+    listingUrl(bundled),
+    fileUrl(version, replacement.category),
+  ]);
+  expect(getOverride("Archwing")?.version).toBe(version);
+});
+
+it.each(["transient", "permanent"])(
+  "records the newer release on the next launch after a %s pinned apply failure",
+  async (failure) => {
+    seed([wing]);
+    applyCachedWfcdCategories();
+    const since = Date.now() - day;
+    const latest = `${major}.${minor}.${patch + 3}`;
+    resolved = latest;
+    release(version, replacement, melee);
+    const url = fileUrl(version, melee.category);
+    routes.set(url, () =>
+      failure === "transient"
+        ? new Response(null, { status: 500 })
+        : new Response(melee.text.replace("new", "bad")),
+    );
+    await start();
+    expect(urls().at(-1)).toBe(url);
+    expect(readIndex()).toMatchObject({ version: previous, pending: { version, since } });
+    if (failure === "transient") {
+      expect(readIndex().pending.staged).toEqual({ Archwing: replacement.entry });
+      expect(readIndex().failed).toBeUndefined();
+    } else {
+      expect(readIndex().failed).toEqual({ version, reason: "Arch-Melee: SHA-256 mismatch" });
+    }
+
+    stopWfcdFeedUpdates();
+    applyCachedWfcdCategories();
+    request.mockClear();
+    release(latest, replacement);
+    const seenAt = Date.now();
+    await start();
+    expect(urls()).toEqual([resolveUrl]);
+    expect(readIndex()).toMatchObject({
+      version: previous,
+      pending: { version: latest, seenAt, since },
+    });
+    expect(readIndex().failed).toBeUndefined();
+    expect(fs.existsSync(replacement.file())).toBe(false);
+
+    await poll();
+    expect(readIndex()).toMatchObject({ version: latest, pending: null });
+  },
+);
+
+it("replaces a pending release before it settles and keeps the first sighting", async () => {
   const since = Date.now();
   resolved = previous;
   await start();
   stopWfcdFeedUpdates();
-  vi.setSystemTime(since + 12 * hour);
+  vi.setSystemTime(since + 20 * hour);
   resolved = version;
   await start();
   stopWfcdFeedUpdates();
   vi.setSystemTime(since + day);
-  resolved = `${major}.${minor}.${patch + 3}`;
-  release(resolved, replacement);
+  const unsettled = `${major}.${minor}.${patch + 3}`;
+  resolved = unsettled;
+  release(unsettled, replacement);
   const seenAt = Date.now();
   await start();
   stopWfcdFeedUpdates();
   vi.setSystemTime(seenAt + 6 * hour - releaseSlack - 1);
   await start();
   expect(readIndex().version).toBeNull();
-  expect(readIndex().pending).toEqual({ version: resolved, seenAt, since });
+  expect(readIndex().pending).toEqual({ version: unsettled, seenAt, since });
   expect(urls()).toEqual(Array(4).fill(resolveUrl));
   stopWfcdFeedUpdates();
-  vi.setSystemTime(seenAt + 6 * hour - releaseSlack);
+  const nextSeenAt = seenAt + 6 * hour - releaseSlack;
+  vi.setSystemTime(nextSeenAt);
+  resolved = `${major}.${minor}.${patch + 4}`;
   await start();
-  expect(readIndex().version).toBe(resolved);
+  expect(readIndex()).toMatchObject({
+    version: unsettled,
+    pending: { version: resolved, seenAt: nextSeenAt, since: nextSeenAt },
+  });
   expect(getOverride("Archwing")?.publishedAt).toBe(new Date(seenAt).toISOString());
 });
 
@@ -490,17 +597,27 @@ it("replaces a pending release with a lower resolved version and keeps since", a
 });
 
 it.each([undefined, "invalid"])("uses seenAt when pending since is %s", async (since) => {
-  seed([], null, previous);
+  seed([wing]);
   const cached = readIndex();
+  const seenAt = cached.pending.seenAt;
+  const eligibleAt = seenAt + day - releaseSlack;
+  vi.setSystemTime(eligibleAt - 1);
+  // A future applied timestamp makes the loader persist the normalized index.
+  cached.seenAt = eligibleAt;
   cached.pending.since = since;
   fs.writeFileSync(indexFile(), JSON.stringify(cached));
   applyCachedWfcdCategories();
+  expect(readIndex().pending).toEqual({ version, seenAt, since: seenAt });
+
   await start();
-  const seenAt = Date.now();
-  expect(readIndex().pending).toEqual({ version, seenAt, since: cached.pending.seenAt });
-  await poll();
-  expect(readIndex().version).toBe(version);
-  expect(readIndex().seenAt).toBe(seenAt);
+  expect(readIndex().version).toBe(previous);
+  expect(urls()).toEqual([resolveUrl]);
+  stopWfcdFeedUpdates();
+
+  vi.setSystemTime(eligibleAt);
+  await start();
+  expect(readIndex()).toMatchObject({ version, seenAt, pending: null });
+  expect(getOverride("Archwing")?.publishedAt).toBe(new Date(seenAt).toISOString());
 });
 
 it("applies startup overrides reading only the index and no network", () => {
