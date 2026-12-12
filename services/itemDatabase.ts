@@ -8,14 +8,22 @@ import { fallbackNameFromUniqueName, sanitizeDisplayName } from "../config/share
 import { wfcdDropOrderKey } from "../config/shared/dropOrder";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import { normalizeDucats } from "../config/shared/numeric";
+import { asRecord } from "../config/shared/objectValidation";
 import { normalizeWfmSlug } from "../config/shared/wfm";
 import type { MarketAcquisition } from "../config/shared/marketAcquisition";
 import { WIKI_ITEM_ART } from "../config/shared/wikiItemArt";
 import { WIKI_MOD_ART, WIKI_MOD_ART_BY_NAME } from "../config/shared/wikiModArt";
-import { readPepDict, readPepExport, readWfcdItems, type WfcdItem } from "./bundledGameData";
+import {
+  readPepDict,
+  readPepExport,
+  readWfcdItems,
+  scanPepExport,
+  type WfcdItem,
+} from "./bundledGameData";
 import { isRelicVaulted } from "./relicVaulting";
 import { getGameLocale, isLocalizingNames, localizeName } from "./gameLocale";
 import { composeKeylessPrimeName } from "./primeNameFallback";
+import { borrowedIconUrl, UNLISTED_ITEMS } from "./itemIconFallbacks";
 import * as publicExportSource from "./publicExportSource";
 import { correctedDropRarity } from "./relicRarity";
 import { withScope } from "./logger";
@@ -241,6 +249,11 @@ function loadDict(): Readonly<Record<string, string>> {
   return {};
 }
 
+function resolveIcon(iconPath: unknown): string | null {
+  if (typeof iconPath !== "string" || !iconPath) return null;
+  return BROWSE_WF + iconPath;
+}
+
 function loadPublicExportPlus(): number {
   try {
     const dict = loadDict();
@@ -253,11 +266,6 @@ function loadPublicExportPlus(): number {
       if (typeof nameKey !== "string" || !nameKey) return null;
       if (!nameKey.startsWith("/")) return nameKey;
       return dict[nameKey] || null;
-    }
-
-    function resolveIcon(iconPath: string | null | undefined): string | null {
-      if (!iconPath) return null;
-      return BROWSE_WF + iconPath;
     }
 
     const VOID_PROJECTION_RE = /VoidProjection/i;
@@ -661,9 +669,30 @@ function loadWfcdItems(): number {
   }
 }
 
+function addUnlistedItems(): void {
+  for (const { uniqueName, name } of UNLISTED_ITEMS) {
+    if (itemsByUniqueName[uniqueName]) continue;
+    itemsByUniqueName[uniqueName] = {
+      name,
+      category: "Misc",
+      imageUrl: null,
+      isPrime: false,
+      masteryReq: 0,
+      masterable: false,
+      vaulted: false,
+      description: "",
+      productCategory: null,
+      ducats: null,
+      _source: "unlisted",
+    };
+  }
+}
+
 function resolveAllImages(): void {
   let preResolved = 0;
   let browseWfSourced = 0;
+  let borrowed = 0;
+  const pending: string[] = [];
   let noImage = 0;
   const noImageCategories = new Map<string, number>();
   const noImageSamples: string[] = [];
@@ -687,6 +716,26 @@ function resolveAllImages(): void {
       continue;
     }
 
+    pending.push(uniqueName);
+  }
+
+  const boosters = scanPepExport("ExportBoosters");
+  for (const uniqueName of pending) {
+    const item = itemsByUniqueName[uniqueName];
+    const boosterIcon = resolveIcon(asRecord(boosters?.[uniqueName])?.icon);
+    if (boosterIcon) {
+      item.imageUrl = toIconMirrorUrl(boosterIcon);
+      browseWfSourced++;
+      continue;
+    }
+
+    const imageUrl = borrowedIconUrl(uniqueName, itemsByUniqueName);
+    if (imageUrl) {
+      item.imageUrl = imageUrl;
+      borrowed++;
+      continue;
+    }
+
     noImage++;
     const category = item.category || "Unknown";
     noImageCategories.set(category, (noImageCategories.get(category) || 0) + 1);
@@ -707,7 +756,7 @@ function resolveAllImages(): void {
 
   const mirrorEnabled = process.env.WFHELPER_ICON_MIRROR_DISABLED !== "1";
   log.info(
-    `[ItemDB] Images: mirror=${ICON_MIRROR_BASE_URL} (${mirrorEnabled ? "enabled" : "disabled"}), ${preResolved} mirrored from resolved sources, ${browseWfSourced} mirrored from browse.wf source paths, ${noImage} unresolved`,
+    `[ItemDB] Images: mirror=${ICON_MIRROR_BASE_URL} (${mirrorEnabled ? "enabled" : "disabled"}), ${preResolved} mirrored from resolved sources, ${browseWfSourced} mirrored from browse.wf source paths, ${borrowed} borrowed, ${noImage} unresolved`,
   );
   if (noImage > 0) {
     const categorySummary = [...noImageCategories.entries()]
@@ -921,6 +970,7 @@ export function buildDatabase(): void {
   linkBlueprintsToResults();
   inheritBlueprintDisplayFromResults();
   applyAcquisitionSources();
+  addUnlistedItems();
   resolveAllImages();
 
   log.info(`[ItemDB] Total: ${Object.keys(itemsByUniqueName).length} items`);
