@@ -568,6 +568,7 @@ function renderPlannerCards() {
         t("relics.need.tooltip", { n: plannerPayload.squadSize }) +
         " " +
         t("relics.need.overlayStale");
+      if (row.relicNeedsVarziaUnknown) badge.title += " " + t("relics.need.varziaUnknown");
       title.appendChild(badge);
     }
 

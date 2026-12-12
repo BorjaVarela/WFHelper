@@ -1,11 +1,12 @@
 import {
   availableRewardKeys,
+  needChance,
   relicNeedLevel,
   relicRewardNeedKey,
   type RelicNeedLevel,
 } from "../../../config/shared/relicNeed.js";
 import type { RelicSortMode } from "../../../config/shared/relicPlannerView.js";
-import type { RelicDatabase, RelicGroup, RelicReward } from "../../types/relics.js";
+import type { RelicDatabase, RelicGroup, RelicQuality, RelicReward } from "../../types/relics.js";
 import type { VaultTraderInventoryItem, WorldState } from "../../types/world.js";
 import { relicGroupForUniqueName } from "./relicInventory.js";
 
@@ -40,6 +41,23 @@ export function varziaRelicKeysFromWorldState(
 interface GroupNeed {
   keys: Set<string>;
   level: RelicNeedLevel | null;
+}
+
+export function relicNeedMetrics(
+  group: RelicGroup,
+  quality: RelicQuality | null,
+  need: GroupNeed | undefined,
+  squadSize: number,
+): { needLevel: RelicNeedLevel | null; needChance: number | null } {
+  const rewards = quality && group.qualities[quality]?.rewards;
+  if (!need?.level || !rewards) return { needLevel: null, needChance: null };
+
+  const chance = needChance(
+    rewards,
+    (reward) => need.keys.has(relicRewardNeedKey(reward)),
+    squadSize,
+  );
+  return { needLevel: chance == null ? null : need.level, needChance: chance };
 }
 
 export function buildRelicNeeds(

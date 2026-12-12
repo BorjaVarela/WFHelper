@@ -216,6 +216,7 @@ export interface RelicOverlayFilterPush extends RelicPlannerFilters {
    *  filter is off. Main cannot run that engine itself. */
   neededRewardKeys: string[] | null;
   relicNeeds: Record<string, { level: RelicNeedLevel; rewards: string[] }> | null;
+  relicNeedsVarziaUnknown: boolean;
   /** Group key -> the grade pinned on that planner card, which owned mode reads
    *  instead of the highest owned one. */
   pinnedQualities: Record<string, RelicQuality> | null;
@@ -321,6 +322,7 @@ export function normalizeRelicOverlayFilterPush(
     tierFilter: typeof record?.tierFilter === "string" ? record.tierFilter : null,
     neededRewardKeys: relicGroupKeys(record?.neededRewardKeys),
     relicNeeds: normalizeRelicNeeds(record?.relicNeeds),
+    relicNeedsVarziaUnknown: record?.relicNeedsVarziaUnknown === true,
     pinnedQualities: pinnedQualities(record?.pinnedQualities),
   };
 }

@@ -52,6 +52,7 @@ describe("overlay renderer messages", () => {
         squadSize: 2,
         rows: [
           { needLevel: "vaultOnly", needChanceText: "75%" },
+          { needLevel: "farmable", needChanceText: "50%", relicNeedsVarziaUnknown: true },
           { needLevel: null, needChanceText: null },
         ],
       },
@@ -60,6 +61,10 @@ describe("overlay renderer messages", () => {
       {
         textContent: "relics.need.vaultOnly · 75%",
         title: "relics.need.tooltip 2 relics.need.overlayStale",
+      },
+      {
+        textContent: "relics.need.farmable · 50%",
+        title: "relics.need.tooltip 2 relics.need.overlayStale relics.need.varziaUnknown",
       },
     ]);
   });

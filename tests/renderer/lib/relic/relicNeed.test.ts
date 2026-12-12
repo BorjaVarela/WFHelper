@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import { relicQualityForMode } from "../../../../config/shared/relicPlannerView.js";
 import { defaultSortDirection } from "../../../../src/lib/filters.js";
 import {
   buildRelicNeeds,
   effectiveRelicSortMode,
   formatNeedChance,
+  relicNeedMetrics,
   varziaRelicKeysFromWorldState,
 } from "../../../../src/lib/relic/relicNeed.js";
 import type { RelicGroup } from "../../../../src/types/relics.js";
@@ -78,6 +80,21 @@ describe("relic need sort", () => {
     expect(buildRelicNeeds(Object.values(groups), needed, new Set()).get("other")?.level).toBe(
       "vaultOnly",
     );
+  });
+
+  it("omits both need metrics for an unowned relic in owned quality mode", () => {
+    const relic = group("rare", true, "Barrel");
+    const needs = buildRelicNeeds([relic], () => true, new Set());
+    const need = needs.get(relic.key);
+
+    expect(relicNeedMetrics(relic, relicQualityForMode("owned", {}), need, 1)).toEqual({
+      needLevel: null,
+      needChance: null,
+    });
+    expect(relicNeedMetrics(relic, relicQualityForMode("owned", { intact: 1 }), need, 1)).toEqual({
+      needLevel: "vaultOnly",
+      needChance: expect.closeTo(0.02),
+    });
   });
 
   it("starts descending and falls back only while inventory is missing", () => {

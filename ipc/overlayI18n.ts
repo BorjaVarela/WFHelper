@@ -14,6 +14,7 @@ const OVERLAY_MESSAGE_KEYS = [
   "relics.need.farmable",
   "relics.need.tooltip",
   "relics.need.overlayStale",
+  "relics.need.varziaUnknown",
   "relics.quality.intact",
   "relics.quality.exceptional",
   "relics.quality.flawless",

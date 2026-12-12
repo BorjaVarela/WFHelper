@@ -1143,7 +1143,12 @@ describe("relic selection planner", () => {
       "Lith Alpha": { level: "farmable", rewards: ["Saryn Prime Chassis"] },
       "Lith Bravo": { level: "vaultOnly", rewards: ["/Lotus/Forma"] },
     };
-    push({ ...filters, relicNeeds, pinnedQualities: { "Lith Alpha": "intact" } });
+    push({
+      ...filters,
+      relicNeeds,
+      relicNeedsVarziaUnknown: true,
+      pinnedQualities: { "Lith Alpha": "intact" },
+    });
     expect(await rows()).toMatchObject([
       { relicName: "Lith Bravo", needLevel: "vaultOnly", needChance: 1 },
       {
@@ -1152,11 +1157,21 @@ describe("relic selection planner", () => {
         needLevel: "farmable",
         needChance: 0.75,
         needChanceText: "75%",
+        relicNeedsVarziaUnknown: true,
       },
       { relicName: "Lith Charlie", needLevel: null, needChance: null },
     ]);
     push({ ...filters, relicNeeds });
-    expect((await rows())[1]).toMatchObject({ quality: "radiant", needChance: 1 });
+    expect((await rows())[1]).toMatchObject({
+      quality: "radiant",
+      needChance: 1,
+      relicNeedsVarziaUnknown: false,
+    });
+    push({ ...filters, relicNeeds, relicNeedsVarziaUnknown: "true" });
+    expect((await rows())[0]).toMatchObject({
+      needLevel: "vaultOnly",
+      relicNeedsVarziaUnknown: false,
+    });
     push(filters);
     expect(await rows()).toMatchObject(
       ["Lith Alpha", "Lith Bravo", "Lith Charlie"].map((relicName) => ({
@@ -1168,6 +1183,23 @@ describe("relic selection planner", () => {
     push({ ...filters, relicNeeds, sortMode: "name" });
     for (const row of await rows())
       expect(row).toMatchObject({ needLevel: null, needChance: null });
+  });
+
+  it("omits the need level when no pushed reward matches the overlay row", async () => {
+    const { push, rows } = makePlannerFilterController();
+    push({
+      sortMode: "need",
+      sortDirection: "desc",
+      relicNeeds: {
+        "Lith Alpha": { level: "vaultOnly", rewards: ["Unknown reward"] },
+        "Lith Bravo": { level: "farmable", rewards: ["/Lotus/Forma"] },
+      },
+    });
+    expect(await rows()).toMatchObject([
+      { relicName: "Lith Bravo", needLevel: "farmable", needChance: 1 },
+      { relicName: "Lith Alpha", needLevel: null, needChance: null },
+      { relicName: "Lith Charlie", needLevel: null, needChance: null },
+    ]);
   });
 
   it("counts every owned grade for the owned sort, like the planner card does", async () => {

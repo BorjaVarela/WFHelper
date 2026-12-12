@@ -57,6 +57,7 @@ function plannerFilters(raw: unknown, fallback?: RelicPlannerFilters): RelicPlan
     tierFilter: _tierFilter,
     neededRewardKeys: _neededRewardKeys,
     relicNeeds: _relicNeeds,
+    relicNeedsVarziaUnknown: _relicNeedsVarziaUnknown,
     pinnedQualities: _pinnedQualities,
     ...rest
   } = normalizeRelicOverlayFilterPush(raw, fallback);

@@ -60,9 +60,9 @@
   import {
     buildRelicNeeds,
     effectiveRelicSortMode,
+    relicNeedMetrics,
     varziaRelicKeysFromWorldState,
   } from "../lib/relic/relicNeed.js";
-  import { needChance, relicRewardNeedKey } from "../../config/shared/relicNeed.js";
   import { defaultSortDirection } from "../lib/filters.js";
   import { foundryBuildProducts } from "../lib/inventory/foundryResources.js";
   import { buildMasteryLookup } from "../lib/masteryLookup.js";
@@ -247,7 +247,7 @@
   }
 
   function relicNeedsForOverlay(): RelicOverlayFilterPush["relicNeeds"] {
-    if (!varziaStockKnown || !needsByGroup) return null;
+    if (!needsByGroup) return null;
     const needs: NonNullable<RelicOverlayFilterPush["relicNeeds"]> = {};
     for (const [key, { level, keys }] of needsByGroup) {
       if (level) needs[key] = { level, rewards: [...keys] };
@@ -261,6 +261,7 @@
       tierFilter: $relicViewState.tierFilter === "all" ? null : $relicViewState.tierFilter,
       neededRewardKeys: neededRewardKeysForOverlay(),
       relicNeeds: relicNeedsForOverlay(),
+      relicNeedsVarziaUnknown: !varziaStockKnown,
       pinnedQualities: { ...ownedModeSelectedQualityByGroup },
     });
   }
@@ -394,8 +395,6 @@
       const selectedOwned = selectedOwnedQuality(group, pinned[group.key]);
       const quality = viewState.qualityMode === "owned" ? selectedOwned : viewState.qualityMode;
       const ev = selectedEvData(group, quality);
-      const need = needs?.get(group.key);
-      const rewards = quality && group.qualities[quality]?.rewards;
       return {
         group,
         name: group.name,
@@ -408,15 +407,7 @@
         ratio: ev.ratio,
         selectedOwned,
         selected: ev,
-        needLevel: need?.level ?? null,
-        needChance:
-          need?.level && rewards
-            ? needChance(
-                rewards,
-                (reward) => need.keys.has(relicRewardNeedKey(reward)),
-                viewState.squadSize,
-              )
-            : null,
+        ...relicNeedMetrics(group, quality, needs?.get(group.key), viewState.squadSize),
       };
     });
 
@@ -427,7 +418,9 @@
           ownedCounts: hasInventory ? (ownedCounts[row.group.key] ?? null) : undefined,
         }),
       hasNeededReward: (row) =>
-        needs ? row.needLevel != null : groupHasNeededReward(row.group, needContext),
+        needs
+          ? needs.get(row.group.key)?.level != null
+          : groupHasNeededReward(row.group, needContext),
     });
   }
 

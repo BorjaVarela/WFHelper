@@ -425,15 +425,16 @@ function makeQualityRowBuilder(
       : null;
 
     const need = needs?.get(group.key);
+    const chance = need
+      ? needChance(
+          normalizedRewards,
+          (reward) => need.keys.has(relicRewardNeedKey(reward)),
+          squadSize,
+        )
+      : null;
     const row: RecommendationRow = {
-      needLevel: need?.level ?? null,
-      needChance: need
-        ? needChance(
-            normalizedRewards,
-            (reward) => need.keys.has(relicRewardNeedKey(reward)),
-            squadSize,
-          )
-        : null,
+      needLevel: chance == null ? null : (need?.level ?? null),
+      needChance: chance,
       label: `${count}x ${group.name} ${QUALITY_LABEL[quality]}`,
       relicName: group.name,
       quality,
@@ -531,6 +532,7 @@ export function createRelicSelectionController(options: OverlayRecommendationCon
   let desktopFilters: RelicPlannerFilters | null = null;
   let desktopNeededRewardKeys: ReadonlySet<string> | null = null;
   let desktopRelicNeeds: RelicNeeds | null = null;
+  let desktopRelicNeedsVarziaUnknown = false;
   let desktopPinnedQualities: ReadonlyMap<string, RelicQuality> | null = null;
   let activeMissionTier: string | null = null;
   let activeMissionTierSetAt = 0;
@@ -700,6 +702,7 @@ export function createRelicSelectionController(options: OverlayRecommendationCon
     return rows.map((row) => ({
       ...row,
       needChanceText: row.needChance == null ? null : formatNeedChance(row.needChance),
+      relicNeedsVarziaUnknown: desktopRelicNeedsVarziaUnknown,
       rewards: row.rewards.map((reward) => {
         const resolved = itemDatabase.lookupItemByNameOrSlug(reward.name, reward.urlName);
         const uniqueName = resolved?.uniqueName || reward.uniqueName;
@@ -1050,11 +1053,17 @@ export function createRelicSelectionController(options: OverlayRecommendationCon
   function setDesktopFilters(rawFilters: unknown): void {
     if (!rawFilters || typeof rawFilters !== "object" || Array.isArray(rawFilters)) return;
 
-    const { tierFilter, neededRewardKeys, relicNeeds, pinnedQualities, ...filters } =
-      normalizeRelicOverlayFilterPush(
-        rawFilters,
-        desktopFilters ?? { ...DEFAULT_RELIC_PLANNER_FILTERS, squadSize: desktopSquadSize },
-      );
+    const {
+      tierFilter,
+      neededRewardKeys,
+      relicNeeds,
+      relicNeedsVarziaUnknown,
+      pinnedQualities,
+      ...filters
+    } = normalizeRelicOverlayFilterPush(
+      rawFilters,
+      desktopFilters ?? { ...DEFAULT_RELIC_PLANNER_FILTERS, squadSize: desktopSquadSize },
+    );
 
     desktopSquadSize = filters.squadSize;
     desktopTierHint = normalizeEra(tierFilter);
@@ -1069,6 +1078,7 @@ export function createRelicSelectionController(options: OverlayRecommendationCon
             ]),
           )
         : null;
+    desktopRelicNeedsVarziaUnknown = relicNeedsVarziaUnknown;
     desktopPinnedQualities = pinnedQualities ? new Map(Object.entries(pinnedQualities)) : null;
     cache = null;
     log.info(
