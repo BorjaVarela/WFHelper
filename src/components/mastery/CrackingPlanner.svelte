@@ -1,17 +1,18 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { stripQuantityPrefix } from "../../../config/shared/quantityPrefix.js";
   import { parseIsoDate, timeToStrict } from "../../lib/format.js";
   import { tr, type MessageKey } from "../../lib/i18n.js";
-  import { foundryBuildProducts } from "../../lib/inventory/foundryResources.js";
+  import { invoke } from "../../lib/ipc.js";
   import { itemLabel } from "../../lib/itemLabel.js";
-  import { buildMasteryLookup } from "../../lib/masteryLookup.js";
   import type { PlannedItem } from "../../lib/masteryPlanner.js";
   import { crackingFissuresForEra } from "../../lib/relic/crackingFissures.js";
   import { buildCrackingPlan } from "../../lib/relic/crackingPlan.js";
   import { fissureTierClass } from "../../lib/relic/relicConstants.js";
   import { formatNeedChance, varziaRelicKeysFromWorldState } from "../../lib/relic/relicNeed.js";
-  import type { RewardNeedContext } from "../../lib/relic/rewardNeed.js";
+  import {
+    buildRewardGameRefsBySlug,
+    buildRewardNeedContext,
+  } from "../../lib/relic/rewardNeedContext.js";
   import { clockStore } from "../../lib/timers.js";
   import { mountWorldPolling } from "../../lib/world/useWorldView.js";
   import { worldLabel } from "../../lib/world/worldLabels.js";
@@ -21,58 +22,43 @@
   import { openRelicDetailed } from "../../stores/modals.js";
   import { relicDb, relicOwnedCounts, relicViewState } from "../../stores/relics.js";
   import { worldData, worldLabels } from "../../stores/world.js";
-  import type { RelicReward } from "../../types/relics.js";
 
   let { items }: { items: PlannedItem[] } = $props();
   type Plan = ReturnType<typeof buildCrackingPlan>;
   type Era = Plan["owned"][number] | Plan["notOwned"][number];
 
   let expanded = $state(false);
+  let loadFailed = $state(false);
   const now = clockStore(1000);
   onMount(mountWorldPolling);
 
-  // Match the Relics view's parsed inventory lookup for Prime rewards.
-  function rewardName(name: string) {
-    return stripQuantityPrefix(name)
-      .toLowerCase()
-      .replace(/[’']/g, "")
-      .replace(/[^a-z0-9]+/g, " ")
-      .trim()
-      .replace(/ blueprint$/, "");
-  }
+  onMount(async () => {
+    if ($relicDb) return;
 
-  const owned = $derived.by(() => {
-    const refs: Record<string, true> = Object.create(null);
-    const names: Record<string, true> = Object.create(null);
-    for (const item of $parsedItems) {
-      if ((item.amount ?? 1) <= 0) continue;
-      if (item.internalName) refs[item.internalName] = true;
-      if (item.name) names[rewardName(item.name)] = true;
+    try {
+      const db = await invoke("getRelicDatabase");
+      if (db) {
+        relicDb.update((current) => current ?? db);
+      } else {
+        loadFailed = true;
+        console.error("[CrackingPlanner] getRelicDatabase returned no data");
+      }
+    } catch (error) {
+      loadFailed = true;
+      console.error("[CrackingPlanner] getRelicDatabase failed:", error);
     }
-    return { refs, names };
-  });
-  const refsBySlug = $derived.by(() => {
-    const refs: Record<string, string> = Object.create(null);
-    for (const entry of Object.values($wfmItems)) {
-      const slug = entry?.url_name?.trim().toLowerCase();
-      const ref = entry?.gameRef?.trim();
-      if (slug && ref) refs[slug] ??= ref;
-    }
-    return refs;
   });
 
-  function gameRef(reward: RelicReward) {
-    return refsBySlug[reward.urlName?.trim().toLowerCase() ?? ""] ?? "";
-  }
-
-  const context: RewardNeedContext = $derived({
-    safety: $inventorySafetyContext,
-    building: foundryBuildProducts($foundryData),
-    mastery: buildMasteryLookup($masteryData).byUniqueName,
-    uniqueNameOf: (reward) => reward.uniqueName?.trim() || gameRef(reward) || null,
-    ownedByName: (reward) =>
-      Boolean(owned.refs[gameRef(reward)] || owned.names[rewardName(reward.name)]),
-  });
+  const gameRefBySlug = $derived(buildRewardGameRefsBySlug($wfmItems));
+  const context = $derived(
+    buildRewardNeedContext({
+      safety: $inventorySafetyContext,
+      foundry: $foundryData,
+      masteryData: $masteryData,
+      parsedItems: $parsedItems,
+      gameRefBySlug,
+    }),
+  );
   const squadSize = $derived($relicViewState.squadSize);
   const varziaKeys = $derived($relicDb && varziaRelicKeysFromWorldState($relicDb, $worldData));
   const plan = $derived(
@@ -191,6 +177,8 @@
     <p data-testid="cracking-no-pins">{$tr("mastery.planner.cracking.noPins")}</p>
   {:else if !$inventoryData}
     <p data-testid="cracking-no-inventory">{$tr("mastery.planner.cracking.noInventory")}</p>
+  {:else if !plan && loadFailed}
+    <p data-testid="cracking-load-error">{$tr("relics.loadFailed")}</p>
   {:else if !plan}
     <p data-testid="cracking-loading">{$tr("common.loading")}</p>
   {:else if !plan.hasMissingRelicParts}

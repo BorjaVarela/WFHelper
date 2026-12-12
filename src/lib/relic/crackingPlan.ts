@@ -1,16 +1,18 @@
-﻿import { relicRewardNeedKey } from "../../../config/shared/relicNeed.js";
+﻿import { componentUniqueNameAliases } from "../../../config/shared/componentNames.js";
+import { relicRewardNeedKey } from "../../../config/shared/relicNeed.js";
 import {
   DEFAULT_RELIC_PLANNER_FILTERS,
   relicQualityForMode,
   selectRelicPlannerRows,
 } from "../../../config/shared/relicPlannerView.js";
+import { isConsumableRelicReward } from "../../../config/shared/relicRewardKinds.js";
 import type { OwnedCounts, RelicDatabase, RelicGroup, RelicQuality } from "../../types/relics.js";
 import { missingOnly, type PlannedItem } from "../masteryPlanner.js";
 import { QUALITY_MODES } from "./relicConstants.js";
 import { withRelicDbSources } from "./relicDropSources.js";
 import { ownedRelicQualities } from "./relicInventory.js";
 import { buildRelicNeeds, relicNeedMetrics } from "./relicNeed.js";
-import { isRewardNeeded, type RewardNeedContext } from "./rewardNeed.js";
+import type { RewardNeedContext } from "./rewardNeed.js";
 
 interface Target {
   item: PlannedItem;
@@ -91,7 +93,16 @@ export function buildCrackingPlan(
     groups,
     (reward) => {
       const matches = targets.get(reward.name);
-      if (!matches || !isRewardNeeded(reward, ctx)) return false;
+      if (!matches || isConsumableRelicReward(reward)) return false;
+      const uniqueName = ctx.uniqueNameOf(reward);
+      if (
+        uniqueName &&
+        componentUniqueNameAliases(uniqueName).some(
+          (alias) => ctx.mastery.get(alias) === "mastered",
+        )
+      ) {
+        return false;
+      }
       byKey.set(relicRewardNeedKey(reward), matches);
       return true;
     },

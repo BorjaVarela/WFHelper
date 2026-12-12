@@ -16,7 +16,7 @@ const db: Record<string, ItemDbEntry> = {
   [link]: { name: "Akbronco Link" },
 };
 
-function pin(name: string, part: string) {
+function pin(name: string, part: string, count = 1) {
   const uniqueName = "/Lotus/" + name;
   db[uniqueName] = {
     name,
@@ -24,7 +24,7 @@ function pin(name: string, part: string) {
       buildPrice: 0,
       buildTime: 0,
       num: 1,
-      ingredients: [{ uniqueName: part, count: 1 }],
+      ingredients: [{ uniqueName: part, count }],
     },
   };
   return { name, uniqueName, imageUrl: null, masteryXpRemaining: 100 };
@@ -165,7 +165,20 @@ describe("buildCrackingPlan", () => {
     expect(plan([lith], counts, [lex], { owned: new Map([[barrel, 1]]) }).owned).toEqual([]);
     expect(plan([lith], counts, [saryn]).owned).toEqual([]);
     expect(plan([lith], counts, [lex], { mastered: new Set([lex.uniqueName]) }).owned).toEqual([]);
-    expect(plan([lith], {}, [lex], { held: true }).notOwned).toEqual([]);
+  });
+
+  it("keeps relics for a pinned part that needs two copies when one is held", () => {
+    const pinned = pin("Dual Lex Prime", barrel, 2);
+    const result = plan([lith], { [lith.key]: copies }, [pinned], {
+      owned: new Map([[barrel, 1]]),
+      held: true,
+    });
+
+    expect(result.hasMissingRelicParts).toBe(true);
+    expect(result.owned[0].rows[0]).toMatchObject({
+      group: { key: lith.key },
+      parts: [{ part: { uniqueName: barrel, needed: 2, owned: 1, missing: 1 } }],
+    });
   });
 
   it("distinguishes no pins, no eligible Prime drops, absent inventory and zero relics", () => {
