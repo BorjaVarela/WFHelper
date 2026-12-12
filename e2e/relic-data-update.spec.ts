@@ -1,8 +1,6 @@
-import fs from "node:fs";
-import path from "node:path";
-
 import { expect, test } from "@playwright/test";
 
+import { wfcdRelicRelease } from "../tests/fixtures/wfcdRelicRelease";
 import {
   closeElectronTestHarness,
   launchElectronTestHarness,
@@ -15,47 +13,13 @@ import { createOfflineScenario } from "./offlineScenario";
 const INVENTED_RELIC = "/Lotus/Types/Game/Projections/T4VoidProjectionZetaPrimeZ99Bronze";
 const DOWNLOADED_VERSION = "1.1299.0";
 
-interface BundledRelic {
-  uniqueName: string;
-  name: string;
-  vaulted?: boolean;
-  imageName?: string;
-  drops?: unknown[];
-  rewards?: Array<{
-    chance: number;
-    rarity: string;
-    item?: { uniqueName?: string; name?: string; warframeMarket?: unknown };
-  }>;
-}
-
-// The route's document: the bundled relics trimmed to the contract's fields, plus
-// one relic the bundle lacks under a version above the bundled one.
-function relicDocument(): unknown {
-  const dataDir = path.join(process.cwd(), "node_modules", "@wfcd", "items", "data", "json");
-  const bundled = JSON.parse(
-    fs.readFileSync(path.join(dataDir, "Relics.json"), "utf8"),
-  ) as BundledRelic[];
-  const relics = bundled.map((relic) => ({
-    uniqueName: relic.uniqueName,
-    name: relic.name,
-    vaulted: Boolean(relic.vaulted),
-    ...(relic.imageName ? { imageName: relic.imageName } : {}),
-    dropCount: relic.drops?.length ?? 0,
-    rewards: (relic.rewards ?? []).map((reward) => ({
-      chance: reward.chance,
-      rarity: reward.rarity,
-      item: {
-        uniqueName: reward.item?.uniqueName ?? "",
-        name: reward.item?.name,
-        ...(reward.item?.warframeMarket ? { warframeMarket: reward.item.warframeMarket } : {}),
-      },
-    })),
-  }));
-  relics.push({
+test("newer downloaded relic data shows a relic the bundle lacks", async () => {
+  test.setTimeout(180_000);
+  const routes = wfcdRelicRelease(DOWNLOADED_VERSION, {
     uniqueName: INVENTED_RELIC,
     name: "Axi Z99 Intact",
     vaulted: false,
-    dropCount: 4,
+    drops: [],
     rewards: [
       {
         chance: 2,
@@ -67,23 +31,12 @@ function relicDocument(): unknown {
       },
     ],
   });
-  return {
-    ok: true,
-    version: DOWNLOADED_VERSION,
-    publishedAt: "2026-09-20T08:00:00.000Z",
-    generatedAt: "2026-09-20T08:05:00.000Z",
-    relics,
-  };
-}
-
-test("newer downloaded relic data shows a relic the bundle lacks", async () => {
-  test.setTimeout(180_000);
   const scenario = createOfflineScenario("world-darvo", [
-    {
-      pattern: "^https://api\\.wfhelper\\.com/v1/wfcd-relics$",
+    ...Array.from(routes, ([url, body]) => ({
+      pattern: "^" + url.replace(/[.?]/g, "\\$&") + "$",
       status: 200,
-      body: relicDocument(),
-    },
+      body,
+    })),
     // Settings > About asks for its supporters panel.
     {
       pattern: "^https://api\\.wfhelper\\.com/v1/supporters(?:\\?|$)",
@@ -95,6 +48,13 @@ test("newer downloaded relic data shows a relic the bundle lacks", async () => {
   try {
     harness = await launchElectronTestHarness("wfh-relic-data-", {
       ...scenario,
+      userDataFiles: {
+        "wfcd-feed/index.json": {
+          version: null,
+          categories: {},
+          pending: { version: DOWNLOADED_VERSION, seenAt: scenario.now - 25 * 60 * 60 * 1000 },
+        },
+      },
       inventory: { Suits: [], LevelKeys: [{ ItemType: INVENTED_RELIC, ItemCount: 2 }] },
     });
     const { page } = harness;
