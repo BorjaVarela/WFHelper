@@ -1042,60 +1042,135 @@ it("reconciles an index without a bundled version once", async () => {
   expect(changed).toHaveBeenCalledOnce();
 });
 
-it.each(["listing error", "mismatch", "invalid content"])(
-  "keeps the index and bundled data after a reconcile %s",
-  async (failure) => {
-    const candidate = `${major}.${minor}.${patch + 3}`;
-    seed([wing], version, candidate);
-    const cached = readIndex();
-    cached.pending.since = cached.pending.seenAt;
-    cached.pending.mismatches = 2;
-    fs.writeFileSync(indexFile(), JSON.stringify(cached));
-    vi.spyOn(data, "readWfcdVersion").mockReturnValue(previous);
-    release(previous);
-    release(version, wing, failure === "invalid content" ? invalidMelee : melee);
-    if (failure === "listing error")
-      routes.set(listingUrl(previous), () => new Response(null, { status: 500 }));
-    if (failure === "mismatch")
-      routes.set(fileUrl(version, melee.category), () => new Response("[]"));
-    const before = fs.readFileSync(indexFile());
-    applyCachedWfcdCategories();
+it("drops a release that fails reconcile verification and applies a newer pending release", async () => {
+  const candidate = `${major}.${minor}.${patch + 4}`;
+  seed([wing, relics], version, candidate);
+  const cached = readIndex();
+  resolved = `${major}.${minor}.${patch + 3}`;
+  cached.pending.since = cached.pending.seenAt;
+  cached.pending.staged = { Archwing: wing.entry };
+  cached.failed = { version: resolved, reason: "Invalid category or row count" };
+  fs.writeFileSync(indexFile(), JSON.stringify(cached));
+  vi.spyOn(data, "readWfcdVersion").mockReturnValue(previous);
+  release(previous);
+  release(version, wing, invalidMelee, relics);
+  release(candidate, wing);
+  applyCachedWfcdCategories();
 
-    resolved = candidate;
-    await start();
+  await start();
 
-    expect(urls()).toEqual([
-      resolveUrl,
-      listingUrl(version),
-      listingUrl(previous),
-      ...(failure === "listing error" ? [] : [fileUrl(version, melee.category)]),
-    ]);
-    expect(fs.readFileSync(indexFile())).toEqual(before);
-    expect(fs.existsSync(wing.file())).toBe(true);
-    expect(getOverride(wing.category)).toBeNull();
-    expect(getOverride(melee.category)).toBeNull();
-    expect(onLive.mock.calls).toEqual([[false]]);
-    expect(changed).not.toHaveBeenCalled();
+  expect(readIndex()).toEqual({
+    version: null,
+    bundled: null,
+    seenAt: null,
+    pending: cached.pending,
+    failed: cached.failed,
+    categories: {},
+  });
+  expect(fs.readdirSync(cache("")).sort()).toEqual([path.basename(wing.file()), "index.json"]);
+  expect(WFCD_FEED_CATEGORIES.map(getOverride)).toEqual(WFCD_FEED_CATEGORIES.map(() => null));
+  expect(onLive.mock.calls).toEqual([[false]]);
+  expect(changed).not.toHaveBeenCalled();
 
-    resolved = version;
-    release(previous);
-    release(version, wing, melee);
-    request.mockClear();
-    await poll();
+  resolved = candidate;
+  request.mockClear();
+  await poll();
 
-    expect(urls()).toEqual([
-      resolveUrl,
-      listingUrl(version),
-      listingUrl(previous),
-      fileUrl(version, melee.category),
-    ]);
-    expect(getOverride(wing.category)?.file).toBe(wing.file());
-    expect(getOverride(melee.category)?.file).toBe(melee.file());
-    expect(readIndex().pending).toEqual(cached.pending);
-    expect(onLive.mock.calls).toEqual([[false], [true]]);
-    expect(changed).toHaveBeenCalledOnce();
-  },
-);
+  expect(urls()).toEqual([resolveUrl, listingUrl(candidate)]);
+  expect(readIndex()).toEqual({
+    version: candidate,
+    bundled: previous,
+    seenAt: cached.pending.seenAt,
+    pending: null,
+    categories: { Archwing: wing.entry },
+  });
+  expect(getOverride(wing.category)?.file).toBe(wing.file());
+  expect(onLive.mock.calls).toEqual([[false], [true]]);
+});
+
+it("applies a settled pending release in the same refresh as a reconcile listing error", async () => {
+  const all = WFCD_FEED_CATEGORIES.map((category) => fixture(category, "old"));
+  const candidate = `${major}.${minor}.${patch + 3}`;
+  seed(all, version, candidate);
+  vi.spyOn(data, "readWfcdVersion").mockReturnValue(previous);
+  release(previous, wing);
+  routes.set(listingUrl(version), () => new Response(null, { status: 500 }));
+  release(candidate, wing, melee);
+  applyCachedWfcdCategories();
+
+  resolved = candidate;
+  await start();
+
+  expect(urls()).toEqual([
+    resolveUrl,
+    listingUrl(version),
+    listingUrl(candidate),
+    listingUrl(previous),
+    fileUrl(candidate, melee.category),
+  ]);
+  expect(readIndex()).toMatchObject({
+    version: candidate,
+    bundled: previous,
+    pending: null,
+    categories: { "Arch-Melee": melee.entry },
+  });
+  expect(getOverride(wing.category)).toBeNull();
+  expect(getOverride(melee.category)?.file).toBe(melee.file());
+  expect(onLive.mock.calls).toEqual([[false], [true]]);
+
+  request.mockClear();
+  await poll();
+
+  expect(urls()).toEqual([resolveUrl]);
+  expect(onLive.mock.calls).toEqual([[false], [true]]);
+});
+
+it("keeps the index byte-identical after a reconcile mismatch and retries next refresh", async () => {
+  const candidate = `${major}.${minor}.${patch + 3}`;
+  seed([wing], version, candidate);
+  const cached = readIndex();
+  cached.pending.since = cached.pending.seenAt;
+  cached.pending.mismatches = 2;
+  fs.writeFileSync(indexFile(), JSON.stringify(cached));
+  vi.spyOn(data, "readWfcdVersion").mockReturnValue(previous);
+  release(previous);
+  release(version, wing, melee);
+  routes.set(fileUrl(version, melee.category), () => new Response("[]"));
+  release(candidate, replacement);
+  const before = fs.readFileSync(indexFile());
+  applyCachedWfcdCategories();
+
+  await start();
+
+  expect(urls()).toEqual([
+    resolveUrl,
+    listingUrl(version),
+    listingUrl(previous),
+    fileUrl(version, melee.category),
+  ]);
+  expect(fs.readFileSync(indexFile())).toEqual(before);
+  expect(fs.existsSync(wing.file())).toBe(true);
+  expect(getOverride(wing.category)).toBeNull();
+  expect(getOverride(melee.category)).toBeNull();
+  expect(onLive.mock.calls).toEqual([[false]]);
+  expect(changed).not.toHaveBeenCalled();
+
+  resolved = candidate;
+  request.mockClear();
+  await poll();
+
+  expect(urls()).toEqual([
+    resolveUrl,
+    listingUrl(version),
+    listingUrl(previous),
+    fileUrl(version, melee.category),
+    listingUrl(candidate),
+    fileUrl(candidate, replacement.category),
+  ]);
+  expect(readIndex()).toMatchObject({ version: candidate, bundled: previous, pending: null });
+  expect(getOverride(wing.category)?.file).toBe(replacement.file());
+  expect(onLive.mock.calls).toEqual([[false], [true]]);
+});
 
 it.each(["bundled", "missing file"])("drops an unusable cached release on startup: %s", (kind) => {
   seed([wing, melee], kind === "bundled" ? bundled : previous);

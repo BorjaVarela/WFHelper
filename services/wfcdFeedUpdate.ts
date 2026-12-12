@@ -310,8 +310,17 @@ async function refresh(verify: typeof runWfcdVerifyWorker): Promise<void> {
   const version = resolved?.version;
   if (!isWfcdVersion(version) || !isSameWfcdMajor(version, bundled)) return;
   if (reconciling && index.version !== null) {
-    await applyPending({ version: index.version, reconcile: true }, index.pending, bundled, verify);
-    resetFuturePending(now);
+    try {
+      await applyPending(
+        { version: index.version, reconcile: true },
+        index.pending,
+        bundled,
+        verify,
+      );
+    } catch (err) {
+      log.warn("WFCD reconcile failed:", normalizeErrorMessage(err));
+    }
+    if (!reconciling) resetFuturePending(now);
   }
   const pending = index.pending;
   const applied = index.version ?? bundled;
@@ -403,6 +412,7 @@ async function applyPending(
     const previousCategories = index.categories;
     const changed = WFCD_FEED_CATEGORIES.filter((category) => getWfcdCategoryOverride(category));
     index = next;
+    reconciling = false;
     changed.forEach(applyOverride);
     removeUnusedFiles(previousCategories);
     removeUnusedFiles(pending.staged);
@@ -428,7 +438,10 @@ async function applyPending(
   try {
     const files = await listing(version);
     if (reconcile) bundledListing = await listing(bundled);
-    else if (pending && WFCD_FEED_CATEGORIES.some((category) => !index.categories[category]))
+    else if (
+      pending &&
+      (reconciling || WFCD_FEED_CATEGORIES.some((category) => !index.categories[category]))
+    )
       bundledListing ??= await listing(bundled);
 
     for (const category of WFCD_FEED_CATEGORIES) {
@@ -461,6 +474,23 @@ async function applyPending(
               : await verify(bytes, { category, hash, size, file }, TIMEOUT_MS);
           if (!result.ok) {
             const reason = `${category}: ${result.reason}`;
+            if (reconcile && result.permanent && !result.mismatch) {
+              const dropped: FeedIndex = {
+                ...index,
+                version: null,
+                bundled: null,
+                seenAt: null,
+                categories: {},
+              };
+              writeIndex(dropped);
+              const retained = index.pending?.staged ?? {};
+              removeUnusedFiles(index.categories, retained);
+              removeUnusedFiles(staged, retained);
+              index = dropped;
+              reconciling = false;
+              log.warn(`Dropped WFCD ${version} after reconcile failed verification: ${reason}`);
+              return;
+            }
             if (!pending) throw new Error(reason);
             if (result.mismatch) {
               const count = (pending.mismatches ?? 0) + 1;
@@ -521,7 +551,7 @@ async function applyPending(
   const previousCategories = index.categories;
   index = next;
   changed.forEach(applyOverride);
-  if (reconcile) reconciling = false;
+  if (diffAgainstBundle) reconciling = false;
   removeUnusedFiles(previousCategories, index.categories, index.pending?.staged ?? {});
   removeUnusedFiles(pending?.staged, index.categories);
   log.info(`Applied WFCD ${version}, downloaded: ${downloaded.join(", ") || "none"}`);
