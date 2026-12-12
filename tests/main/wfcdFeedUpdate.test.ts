@@ -74,7 +74,7 @@ type Fixture = ReturnType<typeof fixture>;
 function seed(
   fixtures: Fixture[] = [],
   applied: string | null = fixtures.length ? previous : null,
-  candidate = version,
+  candidate: string | null = version,
 ) {
   fs.mkdirSync(cache(""), { recursive: true });
   const categories = Object.fromEntries(
@@ -83,7 +83,7 @@ function seed(
       return [f.category, f.entry];
     }),
   );
-  const pending = { version: candidate, seenAt: Date.now() - day };
+  const pending = candidate === null ? null : { version: candidate, seenAt: Date.now() - day };
   fs.writeFileSync(indexFile(), JSON.stringify({ version: applied, pending, categories }));
 }
 
@@ -426,11 +426,11 @@ it("keeps the applied index and files when index writes fail", async () => {
   expect(vi.mocked(data.preloadWfcdCategory).mock.calls).toEqual([["Archwing"], ["Arch-Melee"]]);
 });
 
-it.each([bundled, `${major + 1}.0.0`, previous, version, "invalid"])(
+it.each([bundled, `${major + 1}.0.0`, version, "invalid"])(
   "ignores resolved version %s before listing",
   async (candidate) => {
     resolved = candidate;
-    if (candidate === previous || candidate === version) seed([wing], version, candidate);
+    if (candidate === version) seed([wing], version, candidate);
     else seed();
     applyCachedWfcdCategories();
     const before = readIndex();
@@ -440,6 +440,127 @@ it.each([bundled, `${major + 1}.0.0`, previous, version, "invalid"])(
     expect(changed).not.toHaveBeenCalled();
   },
 );
+
+it("applies a lower release across a restart and downloads only the changed category", async () => {
+  seed([replacement, melee], version, null);
+  applyCachedWfcdCategories();
+  resolved = previous;
+  release(previous, wing, melee);
+  const seenAt = Date.now();
+  await start();
+  await poll();
+  expect(readIndex()).toMatchObject({
+    version,
+    pending: { version: previous, seenAt, since: seenAt },
+  });
+
+  stopWfcdFeedUpdates();
+  vi.setSystemTime(seenAt + 12 * hour);
+  applyCachedWfcdCategories();
+  await start();
+  await poll();
+  expect(urls()).toEqual(Array(4).fill(resolveUrl));
+  request.mockClear();
+  await poll();
+
+  expect(Date.now()).toBe(seenAt + day);
+  expect(urls()).toEqual([
+    resolveUrl,
+    listingUrl(previous),
+    listingUrl(bundled),
+    fileUrl(previous, wing.category),
+  ]);
+  expect(readIndex()).toEqual({
+    version: previous,
+    seenAt,
+    pending: null,
+    categories: { Archwing: wing.entry, "Arch-Melee": melee.entry },
+  });
+  expect(getOverride(wing.category)?.file).toBe(wing.file());
+  expect(getOverride(melee.category)?.file).toBe(melee.file());
+  expect(changed).toHaveBeenCalledOnce();
+});
+
+it("reverts to the bundle after it resolves for 24 hours across a restart", async () => {
+  seed([wing, melee], version, null);
+  applyCachedWfcdCategories();
+  resolved = bundled;
+  const seenAt = Date.now();
+  await start();
+  expect(readIndex()).toMatchObject({
+    version,
+    pending: { version: bundled, seenAt, since: seenAt },
+  });
+
+  stopWfcdFeedUpdates();
+  vi.setSystemTime(seenAt + 18 * hour);
+  applyCachedWfcdCategories();
+  await start();
+  expect(getOverride(wing.category)?.file).toBe(wing.file());
+  expect(getOverride(melee.category)?.file).toBe(melee.file());
+  expect(changed).not.toHaveBeenCalled();
+
+  await poll();
+  expect(readIndex()).toEqual({ version: null, seenAt: null, pending: null, categories: {} });
+  expect(WFCD_FEED_CATEGORIES.every((category) => getOverride(category) === null)).toBe(true);
+  expect(fs.existsSync(wing.file())).toBe(false);
+  expect(fs.existsSync(melee.file())).toBe(false);
+  expect(onLive.mock.calls).toEqual([[true], [true], [false]]);
+  expect(data.preloadWfcdCategory).toHaveBeenCalledBefore(changed);
+  expect(changed).toHaveBeenCalledOnce();
+  expect(urls()).toEqual(Array(3).fill(resolveUrl));
+});
+
+it("drops a lower pending version when the applied version resolves again", async () => {
+  seed([wing], version, null);
+  applyCachedWfcdCategories();
+  const active = getOverride(wing.category);
+  const before = readIndex();
+  resolved = previous;
+  await start();
+  expect(readIndex().pending).toMatchObject({ version: previous });
+
+  resolved = version;
+  await poll();
+  expect(readIndex()).toEqual({ ...before, seenAt: null });
+  expect(getOverride(wing.category)).toBe(active);
+  expect(urls()).toEqual([resolveUrl, resolveUrl]);
+  expect(changed).not.toHaveBeenCalled();
+});
+
+it("persists clearing a higher failed marker before retrying a lower release", async () => {
+  seed([replacement], version, previous);
+  const cached = readIndex();
+  cached.failed = { version: `${major}.${minor}.${patch + 3}`, reason: "Invalid category" };
+  fs.writeFileSync(indexFile(), JSON.stringify(cached));
+  applyCachedWfcdCategories();
+  resolved = previous;
+  routes.set(listingUrl(previous), () => new Response(null, { status: 500 }));
+  await start();
+  expect(urls()).toEqual([resolveUrl, listingUrl(previous)]);
+  expect(readIndex().failed).toBeUndefined();
+  expect(readIndex()).toMatchObject({ version, pending: { version: previous } });
+
+  release(previous, wing);
+  await poll();
+  expect(readIndex()).toMatchObject({ version: previous, pending: null });
+  expect(getOverride(wing.category)?.file).toBe(wing.file());
+  expect(changed).toHaveBeenCalledOnce();
+});
+
+it("replaces a settled rollback when a version above the applied one resolves", async () => {
+  seed([wing], version, previous);
+  applyCachedWfcdCategories();
+  const seenAt = Date.now();
+  resolved = `${major}.${minor}.${patch + 3}`;
+  await start();
+  expect(readIndex()).toMatchObject({
+    version,
+    pending: { version: resolved, seenAt, since: seenAt - day },
+  });
+  expect(urls()).toEqual([resolveUrl]);
+  expect(changed).not.toHaveBeenCalled();
+});
 
 it("goes live without a rebuild when every hash matches the bundle", async () => {
   seed();
