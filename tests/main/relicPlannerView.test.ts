@@ -25,6 +25,8 @@ function row(overrides: Partial<PlannerRow> & { name: string }): PlannerRow {
     plat: null,
     ducat: null,
     ratio: null,
+    needLevel: null,
+    needChance: null,
     ...overrides,
   };
 }
@@ -86,6 +88,33 @@ describe("relic planner ordering", () => {
       "Lith A2",
       "Lith B2",
       "Neo C3",
+    ]);
+  });
+
+  it("orders by scarcity then chance, keeping tier and name ties stable and nulls last", () => {
+    const needed = [
+      row({ name: "Lith C" }),
+      row({ name: "Neo A", tier: "Neo", needLevel: "vaultOnly", needChance: 0.2 }),
+      row({ name: "Lith B", needLevel: "vaultOnly", needChance: 0.2 }),
+      row({ name: "Lith A", needLevel: "vaultOnly", needChance: 0.2 }),
+      row({ name: "Lith D", needLevel: "vaultOnly", needChance: 0.1 }),
+      row({ name: "Lith E", needLevel: "alsoUnvaulted", needChance: 0.5 }),
+      row({ name: "Lith F", needLevel: "farmable", needChance: 0.9 }),
+    ];
+    const tied = ["Lith A", "Lith B", "Neo A"];
+    expect(sortedNames(needed, "need", "desc")).toEqual([
+      ...tied,
+      "Lith D",
+      "Lith E",
+      "Lith F",
+      "Lith C",
+    ]);
+    expect(sortedNames(needed, "need", "asc")).toEqual([
+      "Lith F",
+      "Lith E",
+      "Lith D",
+      ...tied,
+      "Lith C",
     ]);
   });
 
@@ -237,6 +266,13 @@ describe("relic quality modes", () => {
 });
 
 describe("pushed filter validation", () => {
+  it("preserves need ordering and falls back for unknown modes", () => {
+    const saved = filters({ sortMode: "need", sortDirection: "desc" });
+    expect(normalizeRelicOverlayFilterPush(saved)).toMatchObject(saved);
+    expect(plannerFilters(saved)).toEqual(saved);
+    expect(plannerFilters({ sortMode: "unknown" }).sortMode).toBe("tier");
+  });
+
   it("falls back per field instead of dropping the whole payload", () => {
     const fallback = filters({ squadSize: 4, sortMode: "ev", sortDirection: "desc" });
     expect(

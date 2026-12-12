@@ -564,6 +564,8 @@ export function createRelicSelectionController(options: OverlayRecommendationCon
       plat: entry.row.platEv,
       ducat: entry.row.ducatEv,
       ratio: relicDucatonator(entry.row.platEv, entry.row.ducatEv),
+      needLevel: null,
+      needChance: null,
     }));
 
     return selectRelicPlannerRows(plannerRows, filters, {

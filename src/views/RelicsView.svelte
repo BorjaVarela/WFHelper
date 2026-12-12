@@ -372,6 +372,8 @@
         plat: ev.plat,
         ducat: ev.ducat,
         ratio: ev.ratio,
+        needLevel: null,
+        needChance: null,
       };
     });
 

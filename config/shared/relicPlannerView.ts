@@ -1,8 +1,9 @@
 import { asRecord } from "./objectValidation";
+import { relicNeedRank, type RelicNeedLevel } from "./relicNeed.js";
 
 export type RelicQuality = "intact" | "exceptional" | "flawless" | "radiant";
 export type RelicQualityMode = "owned" | RelicQuality;
-export type RelicSortMode = "tier" | "name" | "ev" | "ducat" | "ducatonator" | "owned";
+export type RelicSortMode = "tier" | "name" | "ev" | "ducat" | "ducatonator" | "owned" | "need";
 export type RelicVaultedMode = "all" | "vaulted" | "unvaulted";
 export type RelicSortDirection = "asc" | "desc";
 
@@ -28,6 +29,7 @@ const SORT_MODES: readonly RelicSortMode[] = [
   "ducat",
   "ducatonator",
   "owned",
+  "need",
 ];
 const SORT_DIRECTIONS: readonly RelicSortDirection[] = ["asc", "desc"];
 const VAULTED_MODES: readonly RelicVaultedMode[] = ["all", "vaulted", "unvaulted"];
@@ -82,6 +84,8 @@ interface RelicPlannerRow {
   plat: number | null;
   ducat: number | null;
   ratio: number | null;
+  needLevel: RelicNeedLevel | null;
+  needChance: number | null;
 }
 
 /** The two predicates whose data lives on only one side: the search index and
@@ -167,6 +171,17 @@ function compareRelicPlannerRows(
   if (sortMode === "tier") return direction * compareRelicTierThenName(a, b);
   if (sortMode === "owned") {
     return compareNullableRelicMetric(a, b, direction, (row) => row.ownedCount);
+  }
+  if (sortMode === "need") {
+    if (a.needLevel != null && a.needLevel === b.needLevel) {
+      return compareNullableRelicMetric(a, b, direction, (row) => row.needChance);
+    }
+    return compareNullableRelicMetric(
+      a,
+      b,
+      direction,
+      (row) => relicNeedRank(row.needLevel) || null,
+    );
   }
 
   const metricKey = sortMode === "ducatonator" ? "ratio" : sortMode === "ducat" ? "ducat" : "plat";
