@@ -45,6 +45,7 @@ type CategoryEntries = Partial<Record<WfcdFeedCategory, { hash: string; count: n
 
 interface FeedIndex {
   version: string | null;
+  bundled: string | null;
   seenAt: number | null;
   pending: {
     version: string;
@@ -60,7 +61,14 @@ interface FeedIndex {
 
 type Listing = Record<WfcdFeedCategory, { hash: string; size: number }>;
 let bundledListing: Listing | undefined;
-let index: FeedIndex = { version: null, seenAt: null, pending: null, categories: {} };
+let index: FeedIndex = {
+  version: null,
+  bundled: null,
+  seenAt: null,
+  pending: null,
+  categories: {},
+};
+let reconciling = false;
 let running: Promise<void> | null = null;
 let timer: NodeJS.Timeout | null = null;
 let notify: (() => void) | null = null;
@@ -69,6 +77,7 @@ let lastReportedLive: boolean | undefined;
 
 function reportLive(): void {
   const live =
+    !reconciling &&
     index.version !== null &&
     (!index.categories.Relics || getWfcdCategoryOverride("Relics") !== null);
   if (lastReportedLive === live) return;
@@ -157,7 +166,8 @@ function removeUnusedFiles(entries: CategoryEntries | undefined, ...retained: Ca
 
 export function applyCachedWfcdCategories(): void {
   const now = Date.now();
-  index = { version: null, seenAt: null, pending: null, categories: {} };
+  index = { version: null, bundled: null, seenAt: null, pending: null, categories: {} };
+  reconciling = false;
   const file = userDataPath(CACHE, "index.json");
   try {
     if (fs.statSync(file).size > INDEX_MAX_BYTES) return;
@@ -215,7 +225,15 @@ export function applyCachedWfcdCategories(): void {
 
     if (applied !== null) {
       const seenAt = validSeenAt(doc.seenAt) && doc.seenAt <= now ? doc.seenAt : null;
-      index = { ...index, version: applied, seenAt, categories };
+      const bundled = isWfcdVersion(doc.bundled) ? doc.bundled : null;
+      index = { ...index, version: applied, bundled, seenAt, categories };
+      reconciling = bundled !== readWfcdVersion();
+      if (reconciling) {
+        for (const category of WFCD_FEED_CATEGORIES) {
+          if (getWfcdCategoryOverride(category)) setWfcdCategoryOverride(category, null);
+        }
+        return;
+      }
       WFCD_FEED_CATEGORIES.forEach(applyOverride);
       if ((resetPending && index.pending) || (typeof doc.seenAt === "number" && doc.seenAt > now))
         writeIndex(index);
@@ -262,7 +280,6 @@ async function listing(version: string): Promise<Listing> {
 }
 
 async function preloadAndNotify(changed: readonly WfcdFeedCategory[]): Promise<void> {
-  if (!changed.length) return;
   for (const [i, category] of changed.entries()) {
     if (i) await new Promise<void>((resolve) => setImmediate(resolve));
     preloadWfcdCategory(category);
@@ -274,21 +291,29 @@ async function preloadAndNotify(changed: readonly WfcdFeedCategory[]): Promise<v
   }
 }
 
-async function refresh(verify: typeof runWfcdVerifyWorker): Promise<void> {
-  const now = Date.now();
-  let pending = index.pending;
+function resetFuturePending(now: number): void {
+  const pending = index.pending;
   if (pending && (pending.since > now || pending.seenAt > now)) {
-    pending = { ...pending, since: now, seenAt: now };
-    const next = { ...index, pending };
+    const next = { ...index, pending: { ...pending, since: now, seenAt: now } };
     writeIndex(next);
     index = next;
     log.info(`Reset future WFCD timestamps for ${pending.version}`);
   }
+}
+
+async function refresh(verify: typeof runWfcdVerifyWorker): Promise<void> {
+  const now = Date.now();
+  if (!reconciling) resetFuturePending(now);
   const bundled = readWfcdVersion();
   if (!isWfcdVersion(bundled)) return;
   const resolved = await metadata(`${API}/resolved?specifier=${bundled.split(".")[0]}`, 16 * 1024);
   const version = resolved?.version;
   if (!isWfcdVersion(version) || !isSameWfcdMajor(version, bundled)) return;
+  if (reconciling && index.version !== null) {
+    await applyPending({ version: index.version, reconcile: true }, index.pending, bundled, verify);
+    resetFuturePending(now);
+  }
+  const pending = index.pending;
   const applied = index.version ?? bundled;
   const order = compareWfcdVersions(version, applied);
   if (order === 0) {
@@ -299,6 +324,7 @@ async function refresh(verify: typeof runWfcdVerifyWorker): Promise<void> {
       removeUnusedFiles(pending.staged, index.categories);
     }
     if (
+      !reconciling &&
       index.version !== null &&
       WFCD_FEED_CATEGORIES.some(
         (category) => index.categories[category] && !getWfcdCategoryOverride(category),
@@ -354,15 +380,25 @@ async function refresh(verify: typeof runWfcdVerifyWorker): Promise<void> {
 }
 
 async function applyPending(
-  target: NonNullable<FeedIndex["pending"]> | { version: string; repair: true },
+  target:
+    | NonNullable<FeedIndex["pending"]>
+    | { version: string; repair: true }
+    | { version: string; reconcile: true },
   nextPending: FeedIndex["pending"],
   bundled: string,
   verify: typeof runWfcdVerifyWorker,
 ): Promise<void> {
   const { version } = target;
-  const pending = "repair" in target ? null : target;
+  const reconcile = "reconcile" in target;
+  const pending = reconcile || "repair" in target ? null : target;
   if (pending && compareWfcdVersions(version, bundled) <= 0) {
-    const next: FeedIndex = { version: null, seenAt: null, pending: null, categories: {} };
+    const next: FeedIndex = {
+      version: null,
+      bundled: null,
+      seenAt: null,
+      pending: null,
+      categories: {},
+    };
     writeIndex(next);
     const previousCategories = index.categories;
     const changed = WFCD_FEED_CATEGORIES.filter((category) => getWfcdCategoryOverride(category));
@@ -372,33 +408,41 @@ async function applyPending(
     removeUnusedFiles(pending.staged);
     log.info(`Reverted WFCD to the bundled ${bundled}`);
     reportLive();
-    await preloadAndNotify(changed);
+    if (changed.length) await preloadAndNotify(changed);
     return;
   }
-  const next: FeedIndex = pending
-    ? { version, seenAt: pending.seenAt, pending: nextPending, categories: {} }
-    : { ...index, pending: nextPending, categories: { ...index.categories } };
+  const diffAgainstBundle = reconcile || pending !== null;
+  const next: FeedIndex = {
+    ...index,
+    version,
+    bundled,
+    seenAt: pending ? pending.seenAt : index.seenAt,
+    pending: nextPending,
+    categories: diffAgainstBundle ? {} : { ...index.categories },
+  };
+  if (pending) delete next.failed;
   const changed: WfcdFeedCategory[] = [];
   const staged: CategoryEntries = {};
   const downloaded: string[] = [];
   let mismatches: number | undefined;
   try {
     const files = await listing(version);
-    if (pending && WFCD_FEED_CATEGORIES.some((category) => !index.categories[category]))
+    if (reconcile) bundledListing = await listing(bundled);
+    else if (pending && WFCD_FEED_CATEGORIES.some((category) => !index.categories[category]))
       bundledListing ??= await listing(bundled);
 
     for (const category of WFCD_FEED_CATEGORIES) {
       const previous = index.categories[category];
       const { hash, size } = files[category];
       const active = getWfcdCategoryOverride(category);
-      if (!pending && (!previous || active)) continue;
-      if (pending && hash === bundledListing?.[category].hash) {
+      if (!diffAgainstBundle && (!previous || active)) continue;
+      if (diffAgainstBundle && hash === bundledListing?.[category].hash) {
         if (active) changed.push(category);
-      } else if (previous?.hash === hash && active) {
+      } else if (!reconcile && previous?.hash === hash && active) {
         next.categories[category] = previous;
       } else {
         const file = categoryFile(category, hash);
-        const cached = pending?.staged?.[category];
+        const cached = reconcile ? previous : pending?.staged?.[category];
         if (cached?.hash === hash && fs.statSync(file, { throwIfNoEntry: false })?.isFile()) {
           next.categories[category] = cached;
         } else {
@@ -477,11 +521,12 @@ async function applyPending(
   const previousCategories = index.categories;
   index = next;
   changed.forEach(applyOverride);
+  if (reconcile) reconciling = false;
   removeUnusedFiles(previousCategories, index.categories, index.pending?.staged ?? {});
   removeUnusedFiles(pending?.staged, index.categories);
   log.info(`Applied WFCD ${version}, downloaded: ${downloaded.join(", ") || "none"}`);
   reportLive();
-  await preloadAndNotify(changed);
+  if (changed.length || reconcile) await preloadAndNotify(changed);
 }
 
 export function startWfcdFeedUpdates(
