@@ -7,6 +7,7 @@ import {
   buildMasteryPlan,
   groupPlannedItems,
   missingOnly,
+  plannerMaterialRows,
   plannerModalTarget,
   plannerPartState,
   sortPlannedItems,
@@ -815,5 +816,64 @@ describe("mastery planner credits row", () => {
       missing: 0,
       known: true,
     });
+  });
+});
+
+describe("mastery planner material rows", () => {
+  const ferrite = {
+    uniqueName: FERRITE,
+    name: "Ferrite",
+    needed: 100,
+    owned: 100,
+    missing: 0,
+  };
+  const options = (showCovered: boolean) => ({
+    showCovered,
+    label: (row: { name: string }) => row.name,
+    creditsLabel: "Credits",
+    creditsIconUrl: "credits.png",
+  });
+  const keys = (rows: { key: string }[]) => rows.map((row) => row.key);
+
+  it("does not count an absent balance as a shortfall", () => {
+    const credits = creditsRow(70_000, {});
+    const short = plannerMaterialRows([ferrite], credits, options(false));
+
+    expect(keys(short.rows)).toEqual([]);
+    expect(short.hiddenCount).toBe(2);
+    expect(short.allCount).toBe(2);
+
+    const all = plannerMaterialRows([ferrite], credits, options(true));
+    expect(all.rows.find((row) => row.key === "credits")).toMatchObject({
+      needed: 70_000,
+      missing: 0,
+      known: false,
+    });
+  });
+
+  it("sorts an absent balance after the real shortfalls", () => {
+    const plastids = { ...ferrite, uniqueName: PLASTIDS, name: "Plastids", owned: 50, missing: 50 };
+    const result = plannerMaterialRows(
+      [ferrite, plastids],
+      creditsRow(70_000, null),
+      options(true),
+    );
+
+    expect(keys(result.rows)).toEqual([PLASTIDS, "credits", FERRITE]);
+  });
+
+  it("counts an explicit zero balance as a shortfall", () => {
+    const credits = creditsRow(70_000, { RegularCredits: 0 });
+    const short = plannerMaterialRows([ferrite], credits, options(false));
+
+    expect(short.rows).toHaveLength(1);
+    expect(short.rows[0]).toMatchObject({
+      key: "credits",
+      owned: 0,
+      needed: 70_000,
+      missing: 70_000,
+      known: true,
+    });
+    expect(short.hiddenCount).toBe(1);
   });
 });
