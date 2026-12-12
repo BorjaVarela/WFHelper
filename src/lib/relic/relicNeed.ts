@@ -6,7 +6,7 @@ import {
 } from "../../../config/shared/relicNeed.js";
 import type { RelicSortMode } from "../../../config/shared/relicPlannerView.js";
 import type { RelicDatabase, RelicGroup, RelicReward } from "../../types/relics.js";
-import type { VaultTraderInventoryItem } from "../../types/world.js";
+import type { VaultTraderInventoryItem, WorldState } from "../../types/world.js";
 import { relicGroupForUniqueName } from "./relicInventory.js";
 
 export function effectiveRelicSortMode(mode: RelicSortMode, hasNeedData: boolean): RelicSortMode {
@@ -15,7 +15,7 @@ export function effectiveRelicSortMode(mode: RelicSortMode, hasNeedData: boolean
 
 export { formatNeedChance } from "../../../config/shared/relicNeed.js";
 
-export function varziaRelicKeys(
+function varziaRelicKeys(
   db: RelicDatabase,
   inventory: readonly VaultTraderInventoryItem[] = [],
 ): Set<string> {
@@ -26,6 +26,14 @@ export function varziaRelicKeys(
     if (group) keys.add(group.key);
   }
   return keys;
+}
+
+export function varziaRelicKeysFromWorldState(
+  db: RelicDatabase,
+  worldState: WorldState | null,
+): Set<string> | null {
+  if (worldState === null) return null;
+  return varziaRelicKeys(db, worldState.vaultTrader?.inventory);
 }
 
 interface GroupNeed {

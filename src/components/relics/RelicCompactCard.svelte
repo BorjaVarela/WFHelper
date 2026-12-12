@@ -34,6 +34,7 @@
   export let needLevel: RelicNeedLevel | null;
   export let chance: number | null;
   export let squadSize: number;
+  export let varziaStockKnown = true;
   export let rewardIcons: RelicReward[] = [];
   export let plain = false;
   export let ownedCount: (group: RelicGroup, quality: RelicQuality) => number;
@@ -160,7 +161,11 @@
   </button>
 
   {#if needLevel && chance != null}
-    <span class="relic-status-tag" title={$tr("relics.need.tooltip", { n: squadSize })}>
+    {@const tooltip = $tr("relics.need.tooltip", { n: squadSize })}
+    <span
+      class="relic-status-tag"
+      title={varziaStockKnown ? tooltip : `${tooltip} ${$tr("relics.need.varziaUnknown")}`}
+    >
       {$tr(`relics.need.${needLevel}`)} · {formatNeedChance(chance)}
     </span>
   {/if}

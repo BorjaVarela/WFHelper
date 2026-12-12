@@ -60,7 +60,7 @@
   import {
     buildRelicNeeds,
     effectiveRelicSortMode,
-    varziaRelicKeys,
+    varziaRelicKeysFromWorldState,
   } from "../lib/relic/relicNeed.js";
   import { needChance, relicRewardNeedKey } from "../../config/shared/relicNeed.js";
   import { defaultSortDirection } from "../lib/filters.js";
@@ -247,7 +247,7 @@
   }
 
   function relicNeedsForOverlay(): RelicOverlayFilterPush["relicNeeds"] {
-    if (!needsByGroup) return null;
+    if (!varziaStockKnown || !needsByGroup) return null;
     const needs: NonNullable<RelicOverlayFilterPush["relicNeeds"]> = {};
     for (const [key, { level, keys }] of needsByGroup) {
       if (level) needs[key] = { level, rewards: [...keys] };
@@ -443,12 +443,14 @@
   $: hasInventory = Boolean($inventoryData);
   $: effectiveSort = effectiveRelicSortMode($relicViewState.sortMode, hasInventory);
   $: unavailableReason = hasInventory ? undefined : $tr("relics.sort.needChanceUnavailable");
+  $: varziaKeys = $relicDb ? varziaRelicKeysFromWorldState($relicDb, $worldData) : null;
+  $: varziaStockKnown = varziaKeys !== null;
   $: needsByGroup =
     effectiveSort === "need" && $relicDb
       ? buildRelicNeeds(
           Object.values($relicDb.groups),
           (reward) => isRewardNeeded(reward, needContext),
-          varziaRelicKeys($relicDb, $worldData?.vaultTrader?.inventory),
+          varziaKeys ?? new Set(),
         )
       : null;
 
@@ -863,6 +865,7 @@
               {needLevel}
               {chance}
               squadSize={$relicViewState.squadSize}
+              {varziaStockKnown}
               {selectedOwned}
               {selected}
               {rewardIcons}

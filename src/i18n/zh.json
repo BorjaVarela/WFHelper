@@ -1265,6 +1265,7 @@
   "relics.need.alsoUnvaulted": "也可从复刻遗物获取",
   "relics.need.farmable": "可刷取",
   "relics.need.overlayStale": "来自遗物规划器上次推送到悬浮窗的数据。",
+  "relics.need.varziaUnknown": "瓦奇娅的商品列表尚未加载，她出售的遗物可能会显示为“仅绝版遗物”。",
   "relics.need.tooltip": "在当前精炼等级下，{n} 人小队至少获得一件你仍需要的奖励的概率。标签以最难通过其他途径获得的所需部件为准。“仅绝版遗物”表示目前可刷取或从瓦奇娅处购买的遗物都不含该部件。“也可从复刻遗物获取”表示此遗物已绝版，但目前可获得的其他遗物也含有该部件。“可刷取”表示目前可以刷取此遗物或从瓦奇娅处购买。",
   "relics.squad.p2": "2人",
   "relics.squad.p3": "3人",

@@ -5,7 +5,7 @@ import {
   buildRelicNeeds,
   effectiveRelicSortMode,
   formatNeedChance,
-  varziaRelicKeys,
+  varziaRelicKeysFromWorldState,
 } from "../../../../src/lib/relic/relicNeed.js";
 import type { RelicGroup } from "../../../../src/types/relics.js";
 
@@ -32,6 +32,29 @@ function group(key: string, vaulted: boolean, ...names: string[]): RelicGroup {
   };
 }
 
+describe("Varzia stock", () => {
+  const db = {
+    groups: { sold: group("sold", true, "Barrel") },
+    byUniqueName: { "/sold": { groupKey: "sold", quality: "intact" as const } },
+  };
+
+  it("returns null while world state is missing", () => {
+    expect(varziaRelicKeysFromWorldState(db, null)).toBeNull();
+  });
+
+  it("returns an empty set when world state has no Varzia trader", () => {
+    expect(varziaRelicKeysFromWorldState(db, {})).toEqual(new Set());
+  });
+
+  it("returns matching relic group keys from Varzia's inventory", () => {
+    expect(
+      varziaRelicKeysFromWorldState(db, {
+        vaultTrader: { inventory: [{ uniqueName: "/sold" }, {}, { uniqueName: "/unknown" }] },
+      }),
+    ).toEqual(new Set(["sold"]));
+  });
+});
+
 describe("relic need sort", () => {
   it("uses current Varzia stock for both the sold relic and other sources", () => {
     const groups = {
@@ -41,13 +64,8 @@ describe("relic need sort", () => {
       live: group("live", false, "Grip"),
       empty: group("empty", false, "Owned"),
     };
-    const stock = varziaRelicKeys(
-      { groups, byUniqueName: { "/sold": { groupKey: "sold", quality: "intact" } } },
-      [{ uniqueName: "/sold" }, {}, { uniqueName: "/unknown" }],
-    );
-    expect(stock).toEqual(new Set(["sold"]));
     const needed = ({ name }: { name: string }) => name !== "Owned";
-    const needs = buildRelicNeeds(Object.values(groups), needed, stock);
+    const needs = buildRelicNeeds(Object.values(groups), needed, new Set(["sold"]));
     expect(needs.get("sold")).toEqual({ keys: new Set(["/Barrel"]), level: "farmable" });
     expect(needs.get("other")?.level).toBe("alsoUnvaulted");
     expect(needs.get("rare")).toEqual({ keys: new Set(["/Barrel", "Stock"]), level: "vaultOnly" });
