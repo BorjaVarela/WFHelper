@@ -79,6 +79,7 @@
     relicOwnedCountForMode,
     relicQualityForMode,
     selectRelicPlannerRows,
+    type RelicOverlayFilterPush,
     type RelicPlannerFilters,
   } from "../../config/shared/relicPlannerView.js";
   import { sortRelicRewards } from "../../config/shared/relicRewardOrder.js";
@@ -245,11 +246,21 @@
       .map((group) => group.key);
   }
 
+  function relicNeedsForOverlay(): RelicOverlayFilterPush["relicNeeds"] {
+    if (!needsByGroup) return null;
+    const needs: NonNullable<RelicOverlayFilterPush["relicNeeds"]> = {};
+    for (const [key, { level, keys }] of needsByGroup) {
+      if (level) needs[key] = { level, rewards: [...keys] };
+    }
+    return needs;
+  }
+
   function pushFiltersToOverlay(): void {
     send("overlay:push-relic-filters", {
       ...plannerFiltersOf($relicViewState, Boolean($inventoryData)),
       tierFilter: $relicViewState.tierFilter === "all" ? null : $relicViewState.tierFilter,
       neededRewardKeys: neededRewardKeysForOverlay(),
+      relicNeeds: relicNeedsForOverlay(),
       pinnedQualities: { ...ownedModeSelectedQualityByGroup },
     });
   }

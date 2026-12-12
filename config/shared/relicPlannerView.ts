@@ -44,6 +44,8 @@ const MIN_SQUAD_SIZE = 1;
 const MAX_SQUAD_SIZE = 4;
 const MAX_NEEDED_REWARD_KEYS = 4000;
 const MAX_GROUP_KEY_LENGTH = 64;
+const MAX_REWARD_KEY_LENGTH = 256;
+const MAX_REWARDS_PER_GROUP = 16;
 
 /** Everything the planner's relic list is filtered and ordered by. The tier tab
  *  and the ownership toggle are not here: the overlay takes its era from the
@@ -213,6 +215,7 @@ export interface RelicOverlayFilterPush extends RelicPlannerFilters {
   /** Relic group keys the planner's needed-reward engine kept, null when that
    *  filter is off. Main cannot run that engine itself. */
   neededRewardKeys: string[] | null;
+  relicNeeds: Record<string, { level: RelicNeedLevel; rewards: string[] }> | null;
   /** Group key -> the grade pinned on that planner card, which owned mode reads
    *  instead of the highest owned one. */
   pinnedQualities: Record<string, RelicQuality> | null;
@@ -286,6 +289,28 @@ function pinnedQualities(value: unknown): Record<string, RelicQuality> | null {
   return pinned;
 }
 
+function normalizeRelicNeeds(value: unknown): RelicOverlayFilterPush["relicNeeds"] {
+  const record = asRecord(value);
+  if (!record) return null;
+  const needs: NonNullable<RelicOverlayFilterPush["relicNeeds"]> = {};
+  for (const key of Object.keys(record).slice(0, MAX_NEEDED_REWARD_KEYS)) {
+    const groupKey = key.trim();
+    if (!groupKey || groupKey === "__proto__" || groupKey.length > MAX_GROUP_KEY_LENGTH) continue;
+    const entry = asRecord(record[key]);
+    const level = entry?.level;
+    if (level !== "vaultOnly" && level !== "alsoUnvaulted" && level !== "farmable") continue;
+    if (!Array.isArray(entry?.rewards)) continue;
+    const rewards: string[] = [];
+    for (const reward of entry.rewards.slice(0, MAX_REWARDS_PER_GROUP)) {
+      if (typeof reward !== "string") continue;
+      const trimmed = reward.trim();
+      if (trimmed && trimmed.length <= MAX_REWARD_KEY_LENGTH) rewards.push(trimmed);
+    }
+    if (rewards.length) needs[groupKey] = { level, rewards };
+  }
+  return needs;
+}
+
 export function normalizeRelicOverlayFilterPush(
   raw: unknown,
   fallback: RelicPlannerFilters = DEFAULT_RELIC_PLANNER_FILTERS,
@@ -295,6 +320,7 @@ export function normalizeRelicOverlayFilterPush(
     ...normalizeRelicPlannerFilters(raw, fallback),
     tierFilter: typeof record?.tierFilter === "string" ? record.tierFilter : null,
     neededRewardKeys: relicGroupKeys(record?.neededRewardKeys),
+    relicNeeds: normalizeRelicNeeds(record?.relicNeeds),
     pinnedQualities: pinnedQualities(record?.pinnedQualities),
   };
 }

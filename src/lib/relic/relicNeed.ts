@@ -13,10 +13,7 @@ export function effectiveRelicSortMode(mode: RelicSortMode, hasNeedData: boolean
   return mode === "need" && !hasNeedData ? "tier" : mode;
 }
 
-export function formatNeedChance(chance: number): string {
-  if (chance < 0.005) return "<1%";
-  return chance === 1 ? "100%" : Math.min(99, Math.round(chance * 100)) + "%";
-}
+export { formatNeedChance } from "../../../config/shared/relicNeed.js";
 
 export function varziaRelicKeys(
   db: RelicDatabase,

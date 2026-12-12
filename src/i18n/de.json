@@ -1560,6 +1560,7 @@
   "relics.need.vaultOnly": "Nur Vaulted",
   "relics.need.alsoUnvaulted": "Auch Unvaulted",
   "relics.need.farmable": "Farmbar",
+  "relics.need.overlayStale": "Stand der letzten Übertragung vom Reliktplaner an das Overlay.",
   "relics.need.tooltip": "Chance, bei dieser Veredelungsstufe und einer Truppgröße von {n} mindestens eine Belohnung zu erhalten, die du noch brauchst. Die Angabe richtet sich nach dem am schwersten erhältlichen Teil. „Nur Vaulted“ heißt, dass kein Relikt, das du derzeit farmen oder bei Varzia kaufen kannst, dieses Teil enthält. „Auch Unvaulted“ heißt, dass dieses Relikt im Vault ist, aber ein anderes verfügbares Relikt das Teil enthält. „Farmbar“ heißt, dass du dieses Relikt derzeit farmen oder bei Varzia kaufen kannst.",
   "relics.squad.p2": "2S",
   "relics.squad.p3": "3S",

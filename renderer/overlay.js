@@ -551,6 +551,17 @@ function renderPlannerCards() {
     vaultTag.textContent = row.vaulted ? t("common.vaulted") : t("common.unvaulted");
     title.appendChild(vaultTag);
 
+    if (row.needLevel && row.needChanceText) {
+      const badge = document.createElement("span");
+      badge.className = "plan-need-tag";
+      badge.textContent = t("relics.need." + row.needLevel) + " · " + row.needChanceText;
+      badge.title =
+        t("relics.need.tooltip", { n: plannerPayload.squadSize }) +
+        " " +
+        t("relics.need.overlayStale");
+      title.appendChild(badge);
+    }
+
     const profit = document.createElement("div");
     profit.className = "plan-profit";
 

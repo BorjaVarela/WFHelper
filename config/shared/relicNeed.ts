@@ -35,6 +35,11 @@ export function needChance<T extends { chance: number }>(
   return 1 - (1 - p) ** Math.max(1, squadSize);
 }
 
+export function formatNeedChance(chance: number): string {
+  if (chance < 0.005) return "<1%";
+  return chance === 1 ? "100%" : Math.min(99, Math.round(chance * 100)) + "%";
+}
+
 interface RewardGroup {
   qualities: Record<string, { rewards: readonly RewardIdentity[] } | undefined>;
 }

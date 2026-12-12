@@ -56,6 +56,7 @@ function plannerFilters(raw: unknown, fallback?: RelicPlannerFilters): RelicPlan
   const {
     tierFilter: _tierFilter,
     neededRewardKeys: _neededRewardKeys,
+    relicNeeds: _relicNeeds,
     pinnedQualities: _pinnedQualities,
     ...rest
   } = normalizeRelicOverlayFilterPush(raw, fallback);
@@ -339,6 +340,41 @@ describe("pushed filter validation", () => {
     expect(normalizeRelicOverlayFilterPush({ pinnedQualities: "radiant" }).pinnedQualities).toBe(
       null,
     );
+  });
+
+  it("accepts older pushes and rejects non-record needs", () => {
+    expect(normalizeRelicOverlayFilterPush({}).relicNeeds).toBeNull();
+    for (const relicNeeds of [null, 1, "bad", []]) {
+      expect(normalizeRelicOverlayFilterPush({ relicNeeds }).relicNeeds).toBeNull();
+    }
+  });
+
+  it("keeps only valid levels and bounded, trimmed reward keys", () => {
+    const need = { level: "alsoUnvaulted", rewards: [" /Lotus/A ", "", "  ", 1, "x".repeat(257)] };
+    const { relicNeeds } = normalizeRelicOverlayFilterPush({
+      relicNeeds: {
+        " Lith A1 ": need,
+        "": need,
+        ["x".repeat(65)]: need,
+        bad: { ...need, level: "constructor" },
+        empty: { ...need, rewards: [" "] },
+        missing: null,
+        invalid: { ...need, rewards: "A" },
+        ["__proto__"]: need,
+      },
+    });
+    expect(relicNeeds).toEqual({ "Lith A1": { level: "alsoUnvaulted", rewards: ["/Lotus/A"] } });
+    expect(Object.getPrototypeOf(relicNeeds ?? {})).toBe(Object.prototype);
+  });
+
+  it("bounds the group and reward lists", () => {
+    const need = { level: "farmable", rewards: Array.from({ length: 17 }, (_, i) => String(i)) };
+    const relicNeeds = Object.fromEntries(
+      Array.from({ length: 4001 }, (_, i) => [String(i), need]),
+    );
+    const push = normalizeRelicOverlayFilterPush({ relicNeeds });
+    expect(Object.keys(push.relicNeeds ?? {})).toHaveLength(4000);
+    expect(push.relicNeeds?.["0"].rewards).toEqual(need.rewards.slice(0, 16));
   });
 
   it("normalizes the tier hint and the needed-reward keys", () => {

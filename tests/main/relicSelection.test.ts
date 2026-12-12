@@ -1026,7 +1026,14 @@ describe("relic selection planner", () => {
               tier: "Lith",
               vaulted: true,
               qualities: {
-                intact: { rewards: [reward("Forma Blueprint", "forma_blueprint", 100, 5)] },
+                intact: {
+                  rewards: [
+                    {
+                      ...reward("Forma Blueprint", "forma_blueprint", 100, 5),
+                      uniqueName: "/Lotus/Forma",
+                    },
+                  ],
+                },
               },
             },
             "Lith Charlie": {
@@ -1127,6 +1134,40 @@ describe("relic selection planner", () => {
       "1x Lith Alpha Radiant",
       "1x Lith Charlie Intact",
     ]);
+  });
+
+  it("ranks pushed needs at the selected refinement and clears them on older pushes", async () => {
+    const { push, rows } = makePlannerFilterController();
+    const filters = { sortMode: "need", sortDirection: "desc", squadSize: 2 };
+    const relicNeeds = {
+      "Lith Alpha": { level: "farmable", rewards: ["Saryn Prime Chassis"] },
+      "Lith Bravo": { level: "vaultOnly", rewards: ["/Lotus/Forma"] },
+    };
+    push({ ...filters, relicNeeds, pinnedQualities: { "Lith Alpha": "intact" } });
+    expect(await rows()).toMatchObject([
+      { relicName: "Lith Bravo", needLevel: "vaultOnly", needChance: 1 },
+      {
+        relicName: "Lith Alpha",
+        quality: "intact",
+        needLevel: "farmable",
+        needChance: 0.75,
+        needChanceText: "75%",
+      },
+      { relicName: "Lith Charlie", needLevel: null, needChance: null },
+    ]);
+    push({ ...filters, relicNeeds });
+    expect((await rows())[1]).toMatchObject({ quality: "radiant", needChance: 1 });
+    push(filters);
+    expect(await rows()).toMatchObject(
+      ["Lith Alpha", "Lith Bravo", "Lith Charlie"].map((relicName) => ({
+        relicName,
+        needLevel: null,
+        needChance: null,
+      })),
+    );
+    push({ ...filters, relicNeeds, sortMode: "name" });
+    for (const row of await rows())
+      expect(row).toMatchObject({ needLevel: null, needChance: null });
   });
 
   it("counts every owned grade for the owned sort, like the planner card does", async () => {
