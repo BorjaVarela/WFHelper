@@ -4,7 +4,7 @@
   import SegmentedControl from "../SegmentedControl.svelte";
   import ThemedPanel from "../ThemedPanel.svelte";
   import { CREDITS_ICON_URL } from "../../lib/assetUrls.js";
-  import { formatNumber } from "../../lib/format.js";
+  import { formatNumber, formatOwnedNeeded } from "../../lib/format.js";
   import { itemLabel } from "../../lib/itemLabel.js";
   import { locale, tr } from "../../lib/i18n.js";
   import { buildItemNameIndex } from "../../lib/componentResolution.js";
@@ -88,6 +88,7 @@
 
 {#snippet materialBar(row: PlannerMaterialRow)}
   {@const percent = coveredPercent(row)}
+  {@const pair = row.known ? formatOwnedNeeded(row.owned, row.needed, $locale) : null}
   {@const shortfall =
     row.missing > 0 ? `\n${$tr("common.missing")} ${row.missing.toLocaleString($locale)}` : ""}
   {@const amounts = row.known
@@ -110,9 +111,7 @@
     <span class="relative min-w-0 flex-1 truncate text-xs text-text-primary">{row.label}</span>
     <span
       class="material-bar__value relative w-[6.25rem] shrink-0 text-right text-xs tabular-nums text-text-primary"
-      >{row.known
-        ? `${formatNumber(row.owned, $locale)} / ${formatNumber(row.needed, $locale)}`
-        : formatNumber(row.needed, $locale)}</span
+      >{pair ? `${pair.owned} / ${pair.needed}` : formatNumber(row.needed, $locale)}</span
     >
     {#if row.known}
       <span

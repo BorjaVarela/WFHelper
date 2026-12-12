@@ -68,6 +68,10 @@ describe("format helpers", () => {
       owned: "50,001",
       needed: "50,000",
     });
+    expect(formatOwnedNeeded(24_999, 25_000, "en-US")).toEqual({
+      owned: "24,999",
+      needed: "25,000",
+    });
     expect(formatOwnedNeeded(29_999, 30_000, "en-US")).toEqual({
       owned: "29,999",
       needed: "30,000",

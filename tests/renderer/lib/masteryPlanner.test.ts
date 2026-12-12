@@ -839,8 +839,9 @@ describe("mastery planner material rows", () => {
     const credits = creditsRow(70_000, {});
     const short = plannerMaterialRows([ferrite], credits, options(false));
 
-    expect(keys(short.rows)).toEqual([]);
-    expect(short.hiddenCount).toBe(2);
+    expect(keys(short.rows)).toEqual(["credits"]);
+    expect(short.rows[0]).toMatchObject({ missing: 0, known: false });
+    expect(short.hiddenCount).toBe(1);
     expect(short.allCount).toBe(2);
 
     const all = plannerMaterialRows([ferrite], credits, options(true));
@@ -849,6 +850,21 @@ describe("mastery planner material rows", () => {
       missing: 0,
       known: false,
     });
+  });
+
+  it("keeps an absent balance visible when every resource is covered", () => {
+    const short = plannerMaterialRows([ferrite], creditsRow(70_000, {}), options(false));
+
+    expect(short.rows).toHaveLength(1);
+    expect(short.rows[0]).toMatchObject({ key: "credits", needed: 70_000, known: false });
+  });
+
+  it("shows an absent balance after the real shortfalls in the short view", () => {
+    const plastids = { ...ferrite, uniqueName: PLASTIDS, name: "Plastids", owned: 50, missing: 50 };
+    const short = plannerMaterialRows([ferrite, plastids], creditsRow(70_000, {}), options(false));
+
+    expect(keys(short.rows)).toEqual([PLASTIDS, "credits"]);
+    expect(short.hiddenCount).toBe(1);
   });
 
   it("sorts an absent balance after the real shortfalls", () => {

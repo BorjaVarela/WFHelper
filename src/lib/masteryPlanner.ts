@@ -323,8 +323,8 @@ interface PlannerCredits {
 
 /** The combined-materials rows for the planner: short resources, plus the
  *  credits row, ordered with shortfalls first. An unreadable credits balance
- *  never counts as a shortfall, so that row only appears once covered rows are
- *  shown. */
+ *  never counts as a shortfall, but the row stays visible whenever credits are
+ *  needed, since coverage cannot be confirmed. */
 export function plannerMaterialRows(
   totals: readonly PlannerResource[],
   credits: PlannerCredits,
@@ -346,7 +346,7 @@ export function plannerMaterialRows(
     missing: row.missing,
     known: true,
   }));
-  if (creditsNeeded && (options.showCovered || creditsShort)) {
+  if (creditsNeeded && (options.showCovered || creditsShort || !credits.known)) {
     rows.push({
       key: "credits",
       label: options.creditsLabel,
@@ -367,7 +367,9 @@ export function plannerMaterialRows(
   return {
     rows,
     hiddenCount:
-      totals.length - missingOnly(totals).length + (creditsNeeded && !creditsShort ? 1 : 0),
+      totals.length -
+      missingOnly(totals).length +
+      (creditsNeeded && credits.known && !creditsShort ? 1 : 0),
     allCount: totals.length + (creditsNeeded ? 1 : 0),
   };
 }
