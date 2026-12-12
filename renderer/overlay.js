@@ -502,6 +502,12 @@ function plannerRows() {
   return Array.isArray(plannerPayload?.rows) ? plannerPayload.rows.filter(Boolean) : [];
 }
 
+const NEED_LEVEL_KEYS = {
+  vaultOnly: "relics.need.vaultOnly",
+  alsoUnvaulted: "relics.need.alsoUnvaulted",
+  farmable: "relics.need.farmable",
+};
+
 function renderPlannerCards() {
   const container = plannerGridElement();
   container.innerHTML = "";
@@ -551,10 +557,13 @@ function renderPlannerCards() {
     vaultTag.textContent = row.vaulted ? t("common.vaulted") : t("common.unvaulted");
     title.appendChild(vaultTag);
 
-    if (row.needLevel && row.needChanceText) {
+    const needKey = Object.hasOwn(NEED_LEVEL_KEYS, row.needLevel)
+      ? NEED_LEVEL_KEYS[row.needLevel]
+      : null;
+    if (needKey && row.needChanceText) {
       const badge = document.createElement("span");
       badge.className = "plan-need-tag";
-      badge.textContent = t("relics.need." + row.needLevel) + " · " + row.needChanceText;
+      badge.textContent = t(needKey) + " · " + row.needChanceText;
       badge.title =
         t("relics.need.tooltip", { n: plannerPayload.squadSize }) +
         " " +
