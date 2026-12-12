@@ -42,8 +42,12 @@ describe("Varzia stock", () => {
     expect(varziaRelicKeysFromWorldState(db, null)).toBeNull();
   });
 
-  it("returns an empty set when world state has no Varzia trader", () => {
-    expect(varziaRelicKeysFromWorldState(db, {})).toEqual(new Set());
+  it("returns null when world state has no Varzia trader", () => {
+    expect(varziaRelicKeysFromWorldState(db, {})).toBeNull();
+  });
+
+  it("returns null for the fallback world state", () => {
+    expect(varziaRelicKeysFromWorldState(db, { vaultTrader: null })).toBeNull();
   });
 
   it("returns matching relic group keys from Varzia's inventory", () => {

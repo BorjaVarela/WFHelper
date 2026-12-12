@@ -32,8 +32,9 @@ export function varziaRelicKeysFromWorldState(
   db: RelicDatabase,
   worldState: WorldState | null,
 ): Set<string> | null {
-  if (worldState === null) return null;
-  return varziaRelicKeys(db, worldState.vaultTrader?.inventory);
+  const vaultTrader = worldState?.vaultTrader;
+  if (!vaultTrader) return null;
+  return varziaRelicKeys(db, vaultTrader.inventory);
 }
 
 interface GroupNeed {
