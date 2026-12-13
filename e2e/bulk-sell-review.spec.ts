@@ -1,0 +1,207 @@
+import fs from "node:fs";
+import path from "node:path";
+
+import { test, expect, type Page } from "@playwright/test";
+
+import {
+  closeElectronTestHarness,
+  evaluateInMain,
+  launchElectronTestHarness,
+  openView,
+  type ElectronTestHarness,
+} from "./electronTestHarness";
+
+// Akbronco Prime reserves two built Bronco Primes, so three receivers leave one
+// the queue is allowed to offer.
+const RECEIVER = "/Lotus/Types/Recipes/Weapons/WeaponParts/BroncoPrimeReceiver";
+
+function inventory(): unknown {
+  return { Suits: [], MiscItems: [{ ItemType: RECEIVER, ItemCount: 3 }] };
+}
+
+async function launchPriceGuards(env: Record<string, string> = {}) {
+  const pricePath = "/v1/prices/bronco_prime_receiver";
+  let price: string;
+  return launchElectronTestHarness("wfh-bulk-sell-review-", {
+    env,
+    entryPoint: path.resolve("e2e/scenarios/bulk-sell-guards.cjs"),
+    inventory: inventory(),
+    onApp: async (app) => {
+      price = await evaluateInMain(
+        app,
+        async (_, pathname) => {
+          const response = await fetch(`https://bulk-sell.invalid${pathname}`);
+          return response.text();
+        },
+        pricePath,
+      );
+    },
+    onPage: async (page) => {
+      // The renderer uses the backend origin compiled into the build.
+      await page.addInitScript(
+        ({ pricePath, price }) => {
+          window.fetch = async (input) => {
+            const url = new URL(input instanceof Request ? input.url : input, location.href);
+            return url.pathname === pricePath && !url.search
+              ? new Response(price, { headers: { "Content-Type": "application/json" } })
+              : Response.json({ error: "Fixture price unavailable" }, { status: 503 });
+          };
+        },
+        { pricePath, price },
+      );
+    },
+  });
+}
+
+async function openQueue(page: Page) {
+  await openView(page, "inventory");
+  await page.locator('[data-tour-tab="all_parts"]').click();
+  await expect(page.locator(`[data-inventory-card="${RECEIVER}"]`)).toBeVisible({
+    timeout: 30_000,
+  });
+  await page.locator("[data-inventory-select-toggle]").click();
+  await expect(page.locator("[data-inventory-select-all]")).toBeEnabled();
+  await page.locator("[data-inventory-select-all]").click();
+  await page.locator("[data-bulk-sell-open]").click();
+  const row = page.locator("[data-workbench-row]");
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  return row;
+}
+
+async function openPricedQueue(page: Page) {
+  const row = await openQueue(page);
+
+  await expect(row.getByText(/^59p \(\d+%\)/)).toBeVisible({ timeout: 30_000 });
+  await expect(row.getByText("48h avg sale 150p", { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  return row;
+}
+
+async function capture(page: Page, state: string) {
+  await page.screenshot({
+    fullPage: true,
+    path: test.info().outputPath(`bulk-sell-${state}.png`),
+  });
+  await page.locator("[data-workbench-footer]").screenshot({
+    path: test.info().outputPath(`bulk-sell-${state}-footer.png`),
+  });
+}
+
+test.describe("Bulk sell review", () => {
+  test.setTimeout(180_000);
+  let harness: ElectronTestHarness | undefined;
+
+  test.afterEach(async () => {
+    await closeElectronTestHarness(harness);
+    harness = undefined;
+  });
+
+  async function openSignedInQueue(sell: unknown[], workbenchDelayMs = 0) {
+    const fixturePath = test.info().outputPath("wfm-orders.json");
+    fs.writeFileSync(
+      fixturePath,
+      JSON.stringify({ sell, buy: [], session: { loggedIn: true }, workbenchDelayMs }),
+    );
+    harness = await launchPriceGuards({ WFHELPER_WFM_FIXTURES: fixturePath });
+    const { page } = harness;
+    const row = await openPricedQueue(page);
+    await row.locator("[data-workbench-confirm-sales]").check();
+    return { page, row, footer: page.locator("[data-workbench-footer]") };
+  }
+
+  test("reviews, goes back, then lists and shows the result", async () => {
+    const order = {
+      id: "222222222222222222222222",
+      orderType: "sell",
+      platinum: 59,
+      quantity: 1,
+      visible: true,
+      modRank: null,
+      itemId: "111111111111111111111111",
+      itemName: "Bronco Prime Receiver",
+      itemUrlName: "bronco_prime_receiver",
+      itemThumb: null,
+    };
+    const { page, row, footer } = await openSignedInQueue([order], 1500);
+    const price = row.locator("[data-workbench-price]");
+    await price.fill("61");
+    await price.blur();
+
+    const execute = footer.locator("[data-workbench-execute]");
+    const summary = footer.locator("[data-workbench-confirm-summary]");
+    const send = footer.locator("[data-workbench-confirm-send]");
+    const strip = footer.locator("[data-workbench-run-strip]");
+    const spareDefault = page.locator("[data-workbench-spare-default]");
+    const safetyReset = page.locator("[data-workbench-safety-reset]");
+    await expect(execute).toHaveText("List 1");
+    await execute.click();
+    await expect(summary).toBeVisible();
+    await expect(spareDefault).toBeDisabled();
+    await expect(safetyReset).toBeDisabled();
+    await expect(summary).toHaveText("1 update · 1 item · 61p total");
+    const line = footer.locator("[data-workbench-confirm-line]");
+    await expect(line).toHaveCount(1);
+    await expect(line).toHaveAttribute("data-workbench-confirm-mode", "update");
+    await expect(line).toContainText("59p → 61p");
+    await expect(footer.locator("[data-workbench-confirm-back]")).toBeFocused();
+    await expect(send).toHaveText("List 1 order");
+    await capture(page, "review");
+
+    await page.keyboard.press("Enter");
+    await expect(summary).toBeHidden();
+    await expect(spareDefault).toBeEnabled();
+    await expect(safetyReset).toBeEnabled();
+    await expect(execute).toBeEnabled();
+    await expect(strip).toHaveCount(0);
+
+    await execute.click();
+    await expect(summary).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(summary).toBeHidden();
+    await expect(page.locator("[data-bulk-sell-modal]")).toBeVisible();
+
+    await execute.click();
+    await send.click();
+    await expect(strip).toBeVisible();
+    await expect(strip.locator("[data-workbench-cancel]")).toBeVisible();
+    await capture(page, "run-strip");
+
+    const results = footer.locator("[data-workbench-run-results]");
+    await expect(results.getByRole("status")).toHaveText("1 placed");
+    await expect(row.locator("[data-workbench-select]")).not.toBeChecked();
+    await expect(strip).toHaveCount(0);
+    await capture(page, "run-results");
+  });
+
+  test("a failed order stays ticked and says what to do", async () => {
+    const { page, row, footer } = await openSignedInQueue([]);
+    await footer.locator("[data-workbench-execute]").click();
+    await expect(footer.locator("[data-workbench-confirm-line]")).toHaveAttribute(
+      "data-workbench-confirm-mode",
+      "create",
+    );
+    await footer.locator("[data-workbench-confirm-send]").click();
+
+    const results = footer.locator("[data-workbench-run-results]");
+    await expect(results.getByRole("status")).toHaveText("0 placed · 1 failed");
+    await expect(
+      results.getByText(
+        "Items that didn't go through stay ticked. Check the reason, then list them again.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    const failure = results.locator("[data-workbench-run-failure]");
+    await expect(failure).toHaveCount(1);
+    await expect(failure).toContainText('No warframe.market item for "bronco_prime_receiver"');
+    await expect(row.locator("[data-workbench-select]")).toBeChecked();
+    await expect(row.locator("[data-workbench-price]")).toHaveAttribute("placeholder", "59");
+    await expect(footer.locator("[data-workbench-totals]")).toHaveText(
+      "1 new · 1 item · 59p total",
+    );
+    await capture(page, "run-failed");
+
+    await results.locator("[data-workbench-run-dismiss]").click();
+    await expect(results).toBeHidden();
+  });
+});
