@@ -138,7 +138,7 @@ function columnValue(row: WorkbenchQueueRow, key: QueueSortKey, ctx: QueueTableC
     case "item":
       return row.item.displayName ?? row.itemName;
     case "have":
-      return row.verdict.safe;
+      return row.verdict.total;
     case "quantity":
       return row.quantity;
     case "lowest":

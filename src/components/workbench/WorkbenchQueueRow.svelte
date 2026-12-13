@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import type { MessageKey, Translator } from "../../lib/i18n.js";
   import {
     effectivePrice,
@@ -97,6 +98,13 @@
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : null;
   }
+
+  async function changeManualPrice(event: Event): Promise<void> {
+    const input = event.currentTarget as HTMLInputElement;
+    onManualPrice(row, numberInput(event));
+    await tick();
+    input.value = String(row.manualPrice ?? "");
+  }
 </script>
 
 <tr
@@ -183,7 +191,7 @@
       value={row.manualPrice ?? ""}
       title={row.suggestion ? suggestionTooltip(row.suggestion, t) : undefined}
       data-workbench-price
-      onchange={(event) => onManualPrice(row, numberInput(event))}
+      onchange={changeManualPrice}
     />
     {#if row.suggestion?.damping}
       <div class="text-xs text-warning">{t(DAMPING_KEYS[row.suggestion.damping.reason])}</div>

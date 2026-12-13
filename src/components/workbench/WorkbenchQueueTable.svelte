@@ -19,6 +19,7 @@
   interface Props {
     totalCount: number;
     queueSummary: (shown: number) => string;
+    rows: readonly QueueRow[];
     filteredRows: readonly QueueRow[];
     selectFiltered: (next: (row: QueueRow) => boolean) => void;
     pricingSettled: boolean;
@@ -42,6 +43,7 @@
   const {
     totalCount,
     queueSummary,
+    rows,
     filteredRows,
     selectFiltered,
     pricingSettled,
@@ -84,7 +86,7 @@
   const tickLabel = $derived(t("workbench.table.tickAll", { count: filteredRows.length }));
 
   function sortRows(): void {
-    orderIds = sortQueueRowIds(filteredRows, sort, context);
+    orderIds = sortQueueRowIds(rows, sort, context);
   }
 
   // Only the loading transition should trigger a new order. Edits keep their positions.

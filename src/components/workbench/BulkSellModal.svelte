@@ -1288,6 +1288,7 @@
         totalCount={rows.length}
         {queueSummary}
         bind:this={queueTable}
+        {rows}
         {filteredRows}
         {selectFiltered}
         {pricingSettled}

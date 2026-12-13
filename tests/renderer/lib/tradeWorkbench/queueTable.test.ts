@@ -25,8 +25,8 @@ const ctx = {
 const defaultSort: QueueSort = { key: "default", direction: "asc" };
 const order = { id: "order", platinum: 59, quantity: 1, perTrade: 1 };
 
-function verdict(safe: number) {
-  return { total: 5, reserved: 5 - safe, safe, reservations: [] };
+function verdict(safe: number, total = 5) {
+  return { total, reserved: total - safe, safe, reservations: [] };
 }
 
 function row(rowId: string, overrides: Partial<WorkbenchQueueRow> = {}): WorkbenchQueueRow {
@@ -194,10 +194,11 @@ describe("sortQueueRowIds", () => {
     market: { ...market, lowestSell: 15 },
     salesMedian48h: 10,
     quantity: 2,
+    verdict: verdict(3, 6),
   });
   const cases: [QueueSortKey, string, string][] = [
     ["item", "b", "a"],
-    ["have", "b", "a"],
+    ["have", "a", "b"],
     ["quantity", "a", "b"],
     ["lowest", "a", "b"],
     ["median", "b", "a"],
@@ -225,6 +226,17 @@ describe("sortQueueRowIds", () => {
 });
 
 describe("applyFrozenOrder", () => {
+  it("keeps newly visible rows in sort position when the filter widens", () => {
+    const low = row("low", { manualPrice: 10 });
+    const middle = row("middle", { manualPrice: 20 });
+    const high = row("high", { manualPrice: 30 });
+    const rows = [high, low, middle];
+    const ids = sortQueueRowIds(rows, { key: "price", direction: "asc" }, ctx);
+
+    expect(applyFrozenOrder([high, low], ids)).toEqual([low, high]);
+    expect(applyFrozenOrder(rows, ids)).toEqual([low, middle, high]);
+  });
+
   it("uses current objects without re-sorting edits, skips removals and appends additions", () => {
     const a = row("a", { manualPrice: 10 });
     const b = row("b");

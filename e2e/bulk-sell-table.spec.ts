@@ -154,8 +154,12 @@ test.describe("Bulk sell table", () => {
 
     const header = page.getByRole("columnheader", { name: /your price/i });
     const sort = header.getByRole("button");
+    const filter = page.locator("[data-workbench-filter]");
+    await filter.fill("Stock");
+    await expect.poll(() => rowIds(page)).toEqual([high]);
     await sort.click();
     await expect(header).toHaveAttribute("aria-sort", "ascending");
+    await filter.fill("");
     await expect.poll(() => rowIds(page)).toEqual([low, middle, high]);
     await sort.click();
     await expect(header).toHaveAttribute("aria-sort", "descending");
@@ -164,10 +168,24 @@ test.describe("Bulk sell table", () => {
 
     const row = page.locator(`[data-workbench-row="${middle}"]`);
     const price = row.locator("[data-workbench-price]");
+    const status = row.locator("[data-workbench-row-status]");
+    await price.fill("0");
+    await price.press("Tab");
+    await expect(price).toHaveValue("");
+    await expect(status).toHaveText("New at 99p");
+
     await price.fill("200");
     await price.press("Tab");
-    await expect(row.locator("[data-workbench-row-status]")).toHaveText("New at 200p");
+    await expect(status).toHaveText("New at 200p");
     await expect.poll(() => rowIds(page)).toEqual([high, middle, low]);
+
+    await price.fill("13");
+    await price.press("Tab");
+    await expect(status).toHaveText("New at 13p");
+    await price.fill("12.6");
+    await price.press("Tab");
+    await expect(price).toHaveValue("13");
+    await expect(status).toHaveText("New at 13p");
   });
 
   test("keeps a confirmed row visible until Needs attention is turned off", async () => {
