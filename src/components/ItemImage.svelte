@@ -2,6 +2,7 @@
   import {
     itemImageFirstSource,
     shouldRetryItemImageFallback,
+    shouldStartWithItemImageFallback,
   } from "../lib/inventory/cardImage.js";
   import { clearPlaceholderIcon, reportPlaceholderIcon } from "../stores/devMode.js";
   import { tr } from "../lib/i18n.js";
@@ -26,6 +27,7 @@
   const placeholderIconBase = "h-full w-full";
 
   $: formaSrc = itemImageFirstSource(null, alt);
+  $: firstSrc = itemImageFirstSource(src, alt);
   $: if (src !== lastSrc) {
     // eslint-disable-next-line no-useless-assignment -- guard: lastSrc prevents re-firing until src changes again
     lastSrc = src;
@@ -36,17 +38,16 @@
   }
   // A caller's own fallback wins; otherwise DE's copy of an item texture the mirror lacks.
   $: secondSrc = fallbackSrc ?? (src ? ($deImageFallbacks.get(src) ?? null) : null);
-  $: if (shouldRetryItemImageFallback(failed, src, secondSrc, lastFailedFallback)) {
+  $: if (
+    shouldStartWithItemImageFallback(firstSrc, secondSrc, failed, useFallbackSrc) ||
+    shouldRetryItemImageFallback(failed, src, secondSrc, lastFailedFallback)
+  ) {
     useFallbackSrc = true;
     failed = false;
     const key = auditKey || alt;
     if (key) clearPlaceholderIcon(key);
   }
-  $: effectiveSrc = useFallbackSrc
-    ? secondSrc
-    : useFormaFallback
-      ? formaSrc
-      : itemImageFirstSource(src, alt);
+  $: effectiveSrc = useFallbackSrc ? secondSrc : useFormaFallback ? formaSrc : firstSrc;
 
   $: mergedImageClass = `${imageBase} ${cls}`.trim();
   $: mergedPlaceholderClass = `${placeholderBase} ${cls}`.trim();
