@@ -452,7 +452,10 @@
       const ids = new Set(targets.map((target) => target.rowId));
       rowsAwaitingSalesBatch.clear();
       if (pricingInputsValid && isMedianStrategy(config.id) && !marketAbort) {
-        await applyConfigToRows(config, ids, { isMarketCancelled: () => marketAbort });
+        await applyConfigToRows(config, ids, {
+          isMarketCancelled: () => marketAbort,
+          isSuperseded: liveApplyGeneration.current(),
+        });
       } else {
         void loadSalesMedians(
           rowsMissingSalesReference(

@@ -14,6 +14,24 @@ describe("createApplyGeneration", () => {
     expect(first()).toBe(true);
     expect(second()).toBe(false);
   });
+
+  it("supersedes the current snapshot when a new apply starts", () => {
+    const generation = createApplyGeneration();
+    const isSuperseded = generation.current();
+    expect(isSuperseded()).toBe(false);
+
+    generation.start();
+    expect(isSuperseded()).toBe(true);
+  });
+
+  it("keeps an earlier apply active when taking a current snapshot", () => {
+    const generation = createApplyGeneration();
+    const isApplySuperseded = generation.start();
+    const isSnapshotSuperseded = generation.current();
+
+    expect(isApplySuperseded()).toBe(false);
+    expect(isSnapshotSuperseded()).toBe(false);
+  });
 });
 
 describe("createDebouncedRunner", () => {

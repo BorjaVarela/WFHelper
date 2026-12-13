@@ -5,10 +5,17 @@ interface DebouncedRunnerOptions {
 
 export function createApplyGeneration() {
   let generation = 0;
+
+  function current(): () => boolean {
+    const snapshot = generation;
+    return () => snapshot !== generation;
+  }
+
   return {
+    current,
     start(): () => boolean {
-      const current = ++generation;
-      return () => current !== generation;
+      generation += 1;
+      return current();
     },
   };
 }
