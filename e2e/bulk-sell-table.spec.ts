@@ -185,6 +185,10 @@ test.describe("Bulk sell table", () => {
     await expect(legend.getByRole("listitem")).toHaveCount(9);
     await expect(legend.getByText("Keeping spares")).toBeVisible();
     await expect(legend).not.toContainText(/\p{Nd}|\{count\}/u);
+    await legend.screenshot({
+      animations: "disabled",
+      path: test.info().outputPath("bulk-sell-protection-legend.png"),
+    });
     await expect(reset).toBeVisible();
     await capture(page, "drawer", "protection");
 
