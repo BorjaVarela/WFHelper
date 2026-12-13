@@ -407,7 +407,8 @@ test.describe("Market reprice through production IPC", () => {
     const modal = await openPricedModal();
     const row = modal.locator(`[data-reprice-row="${fixtureId(0)}"]`);
     await expect(row.getByText("ignored 1 listing at 1p", { exact: true })).toBeVisible();
-    await expect(row.locator(":scope > div")).toHaveText(/^50\s*ignored 1 listing at 1p$/);
+    await expect(row.locator(":scope > :nth-child(4)")).toHaveText("50");
+    await expect(row.locator(":scope > :nth-child(5)")).toHaveText("ignored 1 listing at 1p");
     await row.scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath("reprice-ignored-row.png") });
   });

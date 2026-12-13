@@ -417,15 +417,17 @@
             />
             <span class="truncate">{row.label}</span>
             <span class="text-right tabular-nums">{row.currentPrice}</span>
-            <div class="text-right tabular-nums">
+            <span class="text-right tabular-nums">
               {row.nextPrice === null ? "-" : row.nextPrice}
+            </span>
+            <div class="text-xs text-text-muted">
+              {#if row.skipReason}
+                <div>{$tr(SKIP_KEYS[row.skipReason])}</div>
+              {/if}
               {#if ignored}
-                <div class="text-xs text-text-muted">{ignored}</div>
+                <div>{ignored}</div>
               {/if}
             </div>
-            <span class="text-xs text-text-muted">
-              {row.skipReason ? $tr(SKIP_KEYS[row.skipReason]) : ""}
-            </span>
           </div>
         {/each}
       </div>
