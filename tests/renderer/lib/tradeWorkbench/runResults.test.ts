@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { summarizeRun, untickPlacedRows } from "../../../../src/lib/tradeWorkbench/runResults.js";
+import {
+  stateAfterStart,
+  summarizeRun,
+  untickPlacedRows,
+} from "../../../../src/lib/tradeWorkbench/runResults.js";
 import type {
   WorkbenchRowProgress,
   WorkbenchRunProgress,
+  WorkbenchState,
 } from "../../../../config/shared/tradeWorkbenchTypes.js";
 
 const statuses: WorkbenchRowProgress["status"][] = [
@@ -19,6 +24,41 @@ const run: WorkbenchRunProgress = {
   startedAt: 1,
   rows: statuses.map((status) => ({ rowId: status, itemName: status, status })),
 };
+
+describe("stateAfterStart", () => {
+  const startState: WorkbenchState = {
+    phase: "running",
+    reviewRequired: false,
+    journalError: null,
+    unsettledCount: 0,
+    run,
+  };
+  const startReply = { started: true, state: startState };
+
+  it("keeps a finished push for the same plan that arrived before the reply", () => {
+    const finished: WorkbenchState = {
+      ...startState,
+      phase: "idle",
+      run: { ...run, finishedAt: 2 },
+    };
+    expect(stateAfterStart(finished, startReply)).toBe(finished);
+  });
+
+  it("adopts the start reply when it arrives before the first run push", () => {
+    const idle: WorkbenchState = { ...startState, phase: "idle", run: null };
+    expect(stateAfterStart(idle, startReply)).toBe(startState);
+  });
+
+  it("adopts a not-started reply even when it carries the same plan", () => {
+    const cancelling: WorkbenchState = { ...startState, phase: "cancelling" };
+    expect(stateAfterStart(startState, { started: false, state: cancelling })).toBe(cancelling);
+  });
+
+  it("adopts the start reply when the current run belongs to a different plan", () => {
+    const otherPlan: WorkbenchState = { ...startState, run: { ...run, planId: "other-plan" } };
+    expect(stateAfterStart(otherPlan, startReply)).toBe(startState);
+  });
+});
 
 describe("untickPlacedRows", () => {
   it("unticks only placed rows and preserves every other row for retry", () => {

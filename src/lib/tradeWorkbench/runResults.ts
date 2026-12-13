@@ -1,8 +1,20 @@
 import type {
+  WorkbenchExecuteResult,
   WorkbenchRowProgress,
   WorkbenchRunProgress,
+  WorkbenchState,
 } from "../../../config/shared/tradeWorkbenchTypes.js";
 import type { WorkbenchQueueRow } from "./queueModel.js";
+
+export function stateAfterStart(
+  current: WorkbenchState | null,
+  reply: Pick<WorkbenchExecuteResult, "started" | "state">,
+): WorkbenchState {
+  if (reply.started && current?.run && current.run.planId === reply.state.run?.planId) {
+    return current;
+  }
+  return reply.state;
+}
 
 export function untickPlacedRows<T extends Pick<WorkbenchQueueRow, "rowId" | "selected">>(
   rows: T[],

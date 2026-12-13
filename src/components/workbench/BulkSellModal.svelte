@@ -82,7 +82,11 @@
     writeCachedQueueRows,
   } from "../../lib/tradeWorkbench/queueCache.js";
   import { STRATEGY_KEYS } from "../../lib/tradeWorkbench/strategyLabels.js";
-  import { summarizeRun, untickPlacedRows } from "../../lib/tradeWorkbench/runResults.js";
+  import {
+    stateAfterStart,
+    summarizeRun,
+    untickPlacedRows,
+  } from "../../lib/tradeWorkbench/runResults.js";
   import { setWorkbenchState, workbenchState } from "../../lib/tradeWorkbench/workbenchState.js";
   import {
     type WorkbenchPlanValidation,
@@ -807,7 +811,7 @@
         startedRunPlanId = result.state.run.planId;
         watchedRunPlanId = startedRunPlanId;
       }
-      setWorkbenchState(result.state);
+      setWorkbenchState(stateAfterStart(mainState, result));
       listingReview = null;
       if (!result.started) {
         rejectedValidation = result.validation ?? null;
