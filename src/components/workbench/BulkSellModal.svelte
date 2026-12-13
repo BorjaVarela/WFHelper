@@ -1029,7 +1029,14 @@
           class="rounded-[var(--radius-md)] border border-warning/40 bg-warning/10 p-2.5 text-sm text-warning"
           data-workbench-price-failed={marketFailedNames.length}
         >
-          <div>{t("workbench.marketFailed", { count: marketFailedNames.length })}</div>
+          <div>
+            {t(
+              marketFailedNames.length === 1
+                ? "workbench.marketFailedOne"
+                : "workbench.marketFailedOther",
+              { count: marketFailedNames.length },
+            )}
+          </div>
           <div class="mt-1 max-h-16 overflow-y-auto text-xs">{marketFailedNames.join(", ")}</div>
         </div>
       {/if}

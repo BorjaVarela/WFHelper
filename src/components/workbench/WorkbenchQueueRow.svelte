@@ -219,7 +219,7 @@
         {/if}
       </div>
     {:else}
-      <span class="opacity-50">{t("workbench.row.noMarketData")}</span>
+      <span class="opacity-50">{checkingPrice ? "…" : t("workbench.row.noMarketData")}</span>
     {/if}
     {#if median != null}
       <div>{t("workbench.row.median48h", { price: median })}</div>

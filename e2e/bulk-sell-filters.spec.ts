@@ -71,6 +71,7 @@ test.describe("Bulk sell filters", () => {
       const row = page.locator("[data-workbench-row]");
       await expect(row.getByText("Checking price...", { exact: true })).toBeVisible();
       await expect(row).not.toContainText("no listing data loaded");
+      await expect(row).not.toContainText("no market data");
       const footer = page.locator("[data-workbench-footer]");
       await expect(footer.locator("[data-workbench-unpriced]")).toHaveCount(0);
       const reason = footer.locator('[data-workbench-blocked-reason="signed-out"]');
@@ -119,6 +120,9 @@ test.describe("Bulk sell filters", () => {
     const loadMarket = page.locator("[data-workbench-load-market]");
     await expect(loadMarket).toBeVisible({ timeout: 30_000 });
     await expect(loadMarket).toHaveText("Load missing prices (1)");
+    await expect(page.locator("[data-workbench-price-failed]")).toContainText(
+      "1 item has no market data and stays unlisted",
+    );
     await expect(page.locator("[data-workbench-price-progress]")).toHaveAttribute(
       "data-workbench-price-progress",
       "1/1",
