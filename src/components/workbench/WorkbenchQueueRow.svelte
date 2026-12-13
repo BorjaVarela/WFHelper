@@ -147,7 +147,9 @@
     {/if}
   </td>
   <td class="text-right" title={reservationTitle}>
-    <div class="whitespace-nowrap">{row.verdict.total} / {row.verdict.safe}</div>
+    <div class="whitespace-nowrap" data-workbench-row-safe>
+      {row.verdict.total} / {row.verdict.safe}
+    </div>
     <button
       type="button"
       data-workbench-row-protection
