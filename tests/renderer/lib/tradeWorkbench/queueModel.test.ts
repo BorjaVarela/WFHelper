@@ -139,6 +139,7 @@ it("reports the highest-priority listing blocker until all blockers clear", () =
     marketBusy: true,
     marketDone: 12,
     marketTotal: 20,
+    pricingInputsInvalid: true,
     pricingPending: true,
     unpricedCount: 3,
     eligibleCount: 0,
@@ -160,6 +161,8 @@ it("reports the highest-priority listing blocker until all blockers clear", () =
   input.ordersReady = true;
   expect(reason()).toEqual({ kind: "pricing", done: 12, total: 20 });
   input.marketBusy = false;
+  expect(reason()).toEqual({ kind: "pricing-inputs" });
+  input.pricingInputsInvalid = false;
   expect(reason()).toEqual({ kind: "pricing" });
   input.pricingPending = false;
   expect(resolveListBlockedReason({ ...input, marketBusy: true })).toEqual({

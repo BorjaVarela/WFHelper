@@ -31,6 +31,7 @@
     onManualPrice: (row: WorkbenchQueueRow, price: number | null) => void;
     onOverride: (row: WorkbenchQueueRow) => void;
     salesFloorPercent: number;
+    checkingPrice: boolean;
     salesLoading: boolean;
     onconfirmsales: (row: WorkbenchQueueRow, checked: boolean) => void;
     onToggleLock: (row: WorkbenchQueueRow) => void;
@@ -51,6 +52,7 @@
     onManualPrice,
     onOverride,
     salesFloorPercent,
+    checkingPrice,
     salesLoading,
     onconfirmsales,
     onToggleLock,
@@ -72,7 +74,12 @@
     "max-drop": "workbench.damping.max-drop",
   };
 
-  const warnings = $derived(rowWarnings(row, salesFloorPercent));
+  const warnings = $derived.by(() => {
+    const all = rowWarnings(row, salesFloorPercent);
+    return checkingPrice
+      ? all.filter((warning) => warning !== "no-listing-data" && warning !== "no-price")
+      : all;
+  });
   const needsOverride = $derived(rowNeedsOverride(row));
   const price = $derived(effectivePrice(row));
   const listedChange = $derived.by(() => {
@@ -146,6 +153,9 @@
           {t("workbench.row.listed", { price: row.existingOrder.platinum })}
         {/if}
       </span>
+    {/if}
+    {#if checkingPrice}
+      <div class="text-xs text-text-muted">{t("workbench.row.checkingPrice")}</div>
     {/if}
     {#if warnings.length > 0}
       <div class="text-xs text-warning">

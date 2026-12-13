@@ -838,6 +838,7 @@ interface ListBlockedInput {
   marketBusy: boolean;
   marketDone: number;
   marketTotal: number;
+  pricingInputsInvalid: boolean;
   pricingPending: boolean;
   unpricedCount: number;
   eligibleCount: number;
@@ -853,6 +854,7 @@ type ListBlockedReason =
   | { kind: "signed-out" }
   | { kind: "reading-orders" }
   | { kind: "orders-unreadable" }
+  | { kind: "pricing-inputs" }
   | { kind: "pricing"; done?: number; total?: number }
   | { kind: "unpriced"; count: number }
   | {
@@ -871,6 +873,7 @@ export function resolveListBlockedReason(input: ListBlockedInput): ListBlockedRe
   if (!input.ordersReady) return { kind: "orders-unreadable" };
   if (input.marketBusy)
     return { kind: "pricing", done: input.marketDone, total: input.marketTotal };
+  if (input.pricingInputsInvalid) return { kind: "pricing-inputs" };
   if (input.pricingPending) return { kind: "pricing" };
   if (input.unpricedCount > 0) return { kind: "unpriced", count: input.unpricedCount };
   if (input.eligibleCount > 0) return null;

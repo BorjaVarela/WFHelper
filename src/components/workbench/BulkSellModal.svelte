@@ -142,6 +142,7 @@
     "rounded-[var(--radius-md)] border border-[color:var(--ui-control-border)] " +
     "bg-[var(--ui-control-bg)] px-2 py-1.5 text-sm text-text-primary outline-none " +
     "focus:border-accent-dim";
+  const PRICING_FIELD_CLASS = FIELD_CLASS + " w-20 aria-[invalid=true]:border-danger!";
   const LABEL_CLASS =
     "flex flex-col gap-1 font-display text-xs uppercase tracking-[0.04em] text-text-muted";
 
@@ -158,6 +159,7 @@
   let ordersReady = $state(false);
   let ordersBusy = $state(false);
   let ownUserName = $state<string | null>(null);
+  const checkingPriceIds = new SvelteSet<string>();
   let marketBusy = $state(false);
   let marketDone = $state(0);
   let marketTotal = $state(0);
@@ -169,7 +171,6 @@
   let rejectedValidation = $state<WorkbenchPlanValidation | null>(null);
   let lastError = $state<string | null>(null);
   let loggedIn = $state(true);
-  let repricingAfterSignIn = $state(false);
   let showLegend = $state(false);
 
   // Captured at init: the persist effect below flushes on mount, so it would
@@ -228,15 +229,14 @@
       ].every(Number.isFinite),
   );
   const pricingPending = $derived(
-    repricingAfterSignIn ||
-      pricingLoadsPending({
-        medianLoads,
-        salesLoads,
-        awaitingSales: rowsAwaitingSalesBatch.size,
-        applyPending: liveApplyPending,
-        marketLoading: marketBusy,
-        inputsInvalid: !pricingInputsValid,
-      }),
+    pricingLoadsPending({
+      medianLoads,
+      salesLoads,
+      awaitingSales: rowsAwaitingSalesBatch.size,
+      applyPending: liveApplyPending,
+      marketLoading: marketBusy,
+      inputsInvalid: !pricingInputsValid,
+    }),
   );
   const liveApplyKey = $derived(JSON.stringify([liveConfig, dampingRule, pricingInputsValid]));
   let previousApplyKey: string | undefined;
@@ -419,6 +419,7 @@
     marketAbort = false;
     marketDone = 0;
     marketTotal = targets.length;
+    for (const target of targets) checkingPriceIds.add(target.rowId);
     marketFailedRowIds = [];
     try {
       const summary = await loadQueueMarketData(targets, {
@@ -427,6 +428,7 @@
         fetchBook: fetchRowBook,
         onRow: (target, book) => {
           if (destroyed) return;
+          checkingPriceIds.delete(target.rowId);
           marketDone += 1;
           const current = rows.find((row) => row.rowId === target.rowId);
           if (!current) return;
@@ -467,6 +469,7 @@
       }
     } finally {
       rowsAwaitingSalesBatch.clear();
+      checkingPriceIds.clear();
       marketBusy = false;
     }
   }
@@ -636,6 +639,7 @@
       marketBusy,
       marketDone,
       marketTotal,
+      pricingInputsInvalid: !pricingInputsValid,
       pricingPending,
       unpricedCount,
       eligibleCount: totals.rows,
@@ -647,6 +651,18 @@
   );
 
   const separator = $derived($locale === "zh" ? "，" : ", ");
+  const queueSummary = $derived.by(() => {
+    const total = rows.length;
+    const shown = visibleRows.length;
+    const summary = t(total === 1 ? "workbench.queueSummaryOne" : "workbench.queueSummaryOther", {
+      total,
+      selected: selectedCount,
+    });
+    return shown < total
+      ? summary + separator + t("workbench.queueSummaryShown", { shown })
+      : summary;
+  });
+
   const nothingToList = $derived.by(() => {
     if (reason?.kind !== "nothing-to-list") return "";
     if (!reason.selectedCount) return t("workbench.blocked.tick");
@@ -739,14 +755,9 @@
   }
 
   async function refreshOrdersAndReprice(): Promise<void> {
-    repricingAfterSignIn = true;
-    try {
-      if (!(await refreshOrdersAfterRun()) || destroyed) return;
-      const ids = new Set(rows.filter((row) => row.sellBook).map((row) => row.rowId));
-      if (ids.size > 0) await applyConfigToRows(strategyConfig(), ids, {});
-    } finally {
-      repricingAfterSignIn = false;
-    }
+    if (!(await refreshOrdersAfterRun()) || destroyed) return;
+    liveApply.cancel();
+    applyLive();
   }
 
   async function executePlan(): Promise<void> {
@@ -973,15 +984,6 @@
         </section>
       {/if}
 
-      {#if !loggedIn}
-        <div
-          class="rounded-[var(--radius-md)] border border-warning/40 bg-warning/10 p-2.5 text-sm text-warning"
-          data-workbench-signin-hint
-        >
-          {t("workbench.signInHint")}
-        </div>
-      {/if}
-
       {#if loggedIn && !ordersReady}
         <div
           class="flex flex-wrap items-center gap-3 rounded-[var(--radius-md)] border border-danger/40 bg-danger/10 p-2.5 text-sm text-danger"
@@ -1120,7 +1122,10 @@
             class="text-xs text-text-muted"
             data-workbench-price-progress="{marketDone}/{marketTotal}"
           >
-            {t("workbench.marketProgress", { done: marketDone, total: marketTotal })}
+            {t(
+              marketTotal === 1 ? "workbench.marketProgressOne" : "workbench.marketProgressOther",
+              { done: marketDone, total: marketTotal },
+            )}
           </span>
         {/if}
         {#if marketBusy}
@@ -1156,39 +1161,63 @@
           {#if strategyId === "percent-offset"}
             <label class={LABEL_CLASS}>
               {t("workbench.strategy.percentLabel")}
-              <input class="{FIELD_CLASS} w-20" type="number" bind:value={percentOffset} />
+              <input
+                class={PRICING_FIELD_CLASS}
+                type="number"
+                aria-invalid={!Number.isFinite(percentOffset)}
+                bind:value={percentOffset}
+              />
             </label>
           {:else if strategyId === "bounded-cheapest-average"}
             <label class={LABEL_CLASS}>
               {t("workbench.strategy.countLabel")}
-              <input class="{FIELD_CLASS} w-20" type="number" min="1" bind:value={averageCount} />
+              <input
+                class={PRICING_FIELD_CLASS}
+                type="number"
+                min="1"
+                aria-invalid={!Number.isFinite(averageCount)}
+                bind:value={averageCount}
+              />
             </label>
             <label class={LABEL_CLASS}>
               {t("workbench.strategy.thresholdLabel")}
               <input
-                class="{FIELD_CLASS} w-20"
+                class={PRICING_FIELD_CLASS}
                 type="number"
                 min="0"
+                aria-invalid={!Number.isFinite(averageThreshold)}
                 bind:value={averageThreshold}
               />
             </label>
           {:else if strategyId === "target-margin"}
             <label class={LABEL_CLASS}>
               {t("workbench.strategy.costLabel")}
-              <input class="{FIELD_CLASS} w-20" type="number" min="0" bind:value={marginCost} />
+              <input
+                class={PRICING_FIELD_CLASS}
+                type="number"
+                min="0"
+                aria-invalid={!Number.isFinite(marginCost)}
+                bind:value={marginCost}
+              />
             </label>
             <label class={LABEL_CLASS}>
               {t("workbench.strategy.marginLabel")}
-              <input class="{FIELD_CLASS} w-20" type="number" bind:value={marginPercent} />
+              <input
+                class={PRICING_FIELD_CLASS}
+                type="number"
+                aria-invalid={!Number.isFinite(marginPercent)}
+                bind:value={marginPercent}
+              />
             </label>
           {:else if isMedianStrategy(strategyId)}
             <label class={LABEL_CLASS}>
               {t("workbench.strategy.medianOffsetLabel")}
               <input
-                class="{FIELD_CLASS} w-20"
+                class={PRICING_FIELD_CLASS}
                 type="number"
                 step="1"
                 data-workbench-median-offset
+                aria-invalid={!Number.isFinite(medianOffset)}
                 bind:value={medianOffset}
               />
             </label>
@@ -1203,44 +1232,59 @@
           </legend>
           <label class={LABEL_CLASS}>
             {t("workbench.damping.minBelow")}
-            <input class="{FIELD_CLASS} w-20" type="number" min="0" bind:value={dampMinBelow} />
+            <input
+              class={PRICING_FIELD_CLASS}
+              type="number"
+              min="0"
+              aria-invalid={!Number.isFinite(dampMinBelow)}
+              bind:value={dampMinBelow}
+            />
           </label>
           <label class={LABEL_CLASS}>
             {t("workbench.damping.maxDropPercent")}
-            <input class="{FIELD_CLASS} w-20" type="number" min="1" bind:value={dampMaxPercent} />
+            <input
+              class={PRICING_FIELD_CLASS}
+              type="number"
+              min="1"
+              aria-invalid={!Number.isFinite(dampMaxPercent)}
+              bind:value={dampMaxPercent}
+            />
           </label>
           <label class={LABEL_CLASS}>
             {t("workbench.damping.maxDropPlat")}
-            <input class="{FIELD_CLASS} w-20" type="number" min="1" bind:value={dampMaxPlat} />
+            <input
+              class={PRICING_FIELD_CLASS}
+              type="number"
+              min="1"
+              aria-invalid={!Number.isFinite(dampMaxPlat)}
+              bind:value={dampMaxPlat}
+            />
           </label>
           <label class={LABEL_CLASS} title={t("workbench.damping.outlierPercentHint")}>
             {t("workbench.damping.outlierPercent")}
             <input
-              class="{FIELD_CLASS} w-20"
+              class={PRICING_FIELD_CLASS}
               type="number"
               min="0"
               max="99"
               data-workbench-outlier-percent
+              aria-invalid={!Number.isFinite(outlierPercentInput)}
               bind:value={outlierPercentInput}
             />
           </label>
           <label class={LABEL_CLASS} title={t("workbench.damping.salesFloorPercentHint")}>
             {t("workbench.damping.salesFloorPercent")}
             <input
-              class="{FIELD_CLASS} w-20"
+              class={PRICING_FIELD_CLASS}
               type="number"
               min="0"
               max="100"
               data-workbench-sales-floor-percent
+              aria-invalid={!Number.isFinite(salesFloorPercentInput)}
               bind:value={salesFloorPercentInput}
             />
           </label>
         </fieldset>
-        {#if !pricingInputsValid}
-          <p class="text-xs text-text-secondary md:col-span-2" data-workbench-pricing-invalid>
-            {t("workbench.section.pricingInputsInvalid")}
-          </p>
-        {/if}
       </div>
 
       {#if rows.length === 0}
@@ -1249,11 +1293,7 @@
         </p>
       {:else}
         <div class="text-xs text-text-muted">
-          {t("workbench.queueSummary", {
-            total: rows.length,
-            shown: visibleRows.length,
-            selected: selectedCount,
-          })}
+          {queueSummary}
         </div>
         <div class="grid gap-1" data-workbench-queue>
           {#each visibleRows as row (row.rowId)}
@@ -1270,6 +1310,7 @@
               onManualPrice={changeManualPrice}
               onOverride={acknowledgeOverride}
               {salesFloorPercent}
+              checkingPrice={checkingPriceIds.has(row.rowId)}
               salesLoading={salesLoading(row)}
               onconfirmsales={confirmSalesFloor}
               onToggleLock={changeLock}
@@ -1362,7 +1403,7 @@
           )}
         </span>
       {/if}
-      {#if unpricedCount && reason?.kind !== "unpriced"}
+      {#if unpricedCount && !pricingPending && reason?.kind !== "unpriced"}
         <span class="text-danger" data-workbench-unpriced>{unpricedLabel}</span>
       {/if}
       <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
@@ -1395,7 +1436,7 @@
             {:else if reason.kind === "running"}
               {t("workbench.blocked.running", { done: doneCount, total: run?.rows.length ?? 0 })}
             {:else if reason.kind === "signed-out"}
-              {t("workbench.blocked.signIn")}
+              <span data-workbench-signin-hint>{t("workbench.blocked.signIn")}</span>
               <button
                 type="button"
                 class="btn-secondary"
@@ -1414,8 +1455,10 @@
               >
             {:else if reason.kind === "pricing"}
               {reason.done != null && reason.total != null
-                ? t("workbench.blocked.pricing", { done: reason.done, total: reason.total })
+                ? t("workbench.blocked.checking", { done: reason.done, total: reason.total })
                 : t("workbench.blocked.loading")}
+            {:else if reason.kind === "pricing-inputs"}
+              <span data-workbench-pricing-invalid>{t("workbench.blocked.pricingInputs")}</span>
             {:else if reason.kind === "unpriced"}
               <span class="text-danger" data-workbench-unpriced>{unpricedLabel}</span>
               <button
@@ -1459,7 +1502,7 @@
           type="button"
           class="btn-primary px-6 py-2.5 text-base"
           disabled={reason !== null || marketBusy}
-          title={!loggedIn ? t("workbench.signInHint") : undefined}
+          title={!loggedIn ? t("workbench.blocked.signIn") : undefined}
           data-workbench-execute
           onclick={() => void executePlan()}
         >
