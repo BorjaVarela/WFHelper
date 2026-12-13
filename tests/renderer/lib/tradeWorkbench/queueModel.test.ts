@@ -23,12 +23,14 @@ import {
   heldSelectedRows,
   loadQueueMarketData,
   planTotals,
+  pricingLoadsPending,
   relicSubtypeFor,
   resolveQueueSlug,
   rowBelowSalesFloor,
   rowHeldBySalesFloor,
   rowNeedsOverride,
   rowSafetyKey,
+  rowSalesFloorUnchecked,
   rowWarnings,
   rowsNeedingMarketData,
   selectionKeyFor,
@@ -564,6 +566,30 @@ describe("sales floor", () => {
       null,
     );
   }
+
+  it("waits for sales prices even when no median strategy is loading", () => {
+    expect(pricingLoadsPending(0, 2)).toBe(true);
+    expect(pricingLoadsPending(0, 1)).toBe(true);
+    expect(pricingLoadsPending(1, 0)).toBe(true);
+    expect(pricingLoadsPending(0, 0)).toBe(false);
+  });
+
+  it("flags a finished sales check without a reference and keeps the row executable", () => {
+    const row = suggested(20);
+    const missing = { ...row, salesMedian48h: null };
+    expect(rowSalesFloorUnchecked(missing, DEFAULT_SALES_FLOOR_PERCENT, false)).toBe(true);
+    expect(rowSalesFloorUnchecked(missing, DEFAULT_SALES_FLOOR_PERCENT, true)).toBe(false);
+    expect(rowSalesFloorUnchecked(row, DEFAULT_SALES_FLOOR_PERCENT, false)).toBe(false);
+    expect(rowSalesFloorUnchecked(missing, 0, false)).toBe(false);
+    expect(
+      rowSalesFloorUnchecked({ ...missing, manualPrice: 20 }, DEFAULT_SALES_FLOOR_PERCENT, false),
+    ).toBe(false);
+    expect(
+      rowSalesFloorUnchecked({ ...missing, suggestion: null }, DEFAULT_SALES_FLOOR_PERCENT, false),
+    ).toBe(false);
+    expect(heldSelectedRows([missing])).toEqual([]);
+    expect(buildPlanFromRows([missing], 1).plan.rows).toHaveLength(1);
+  });
 
   it("holds only the cheap suggestion and leaves the rest of the run executable", () => {
     const [first, second] = pricedRows(2);

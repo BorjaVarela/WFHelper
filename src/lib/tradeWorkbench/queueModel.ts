@@ -44,6 +44,10 @@ import type { WfmOrder } from "../../types/market.js";
 
 export const DEFAULT_SALES_FLOOR_PERCENT = 60;
 
+export function pricingLoadsPending(medianLoads: number, salesLoads: number): boolean {
+  return medianLoads > 0 || salesLoads > 0;
+}
+
 export type WorkbenchQueueWarning =
   | "no-listing-data"
   | "low-liquidity"
@@ -510,6 +514,21 @@ export function rowHeldBySalesFloor(
 ): boolean {
   return (
     rowBelowSalesFloor(row, floorPercent) && row.salesFloorAcknowledgedPrice !== effectivePrice(row)
+  );
+}
+
+export function rowSalesFloorUnchecked(
+  row: WorkbenchQueueRow,
+  floorPercent: number,
+  salesLoading: boolean,
+): boolean {
+  return (
+    Number.isFinite(floorPercent) &&
+    floorPercent > 0 &&
+    row.manualPrice == null &&
+    row.suggestion?.price != null &&
+    row.salesMedian48h == null &&
+    !salesLoading
   );
 }
 

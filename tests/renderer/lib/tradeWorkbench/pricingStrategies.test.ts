@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_DAMPING_RULE,
   maxAllowedDrop,
+  normalizeGuardPercent,
   suggestPrice,
   WORKBENCH_STRATEGY_IDS,
   type DampingRule,
@@ -11,6 +12,7 @@ import {
   type PricingListing,
   type WorkbenchStrategyId,
 } from "../../../../src/lib/tradeWorkbench/pricingStrategies.js";
+import { DEFAULT_SALES_FLOOR_PERCENT } from "../../../../src/lib/tradeWorkbench/queueModel.js";
 
 function listing(platinum: number, overrides: Partial<PricingListing> = {}): PricingListing {
   return { platinum, quantity: 1, status: "ingame", userName: `seller${platinum}`, ...overrides };
@@ -34,6 +36,20 @@ function ctx(sell: PricingListing[], overrides: Partial<PricingContext> = {}): P
 }
 
 const RULE: DampingRule = { ...DEFAULT_DAMPING_RULE, maxDropPercent: 10, maxDropPlat: 8 };
+
+describe("price guard percentage inputs", () => {
+  it.each([null, undefined, NaN, Infinity, ""])("uses the guard default for %j", (value) => {
+    for (const fallback of [DEFAULT_DAMPING_RULE.outlierPercent, DEFAULT_SALES_FLOOR_PERCENT]) {
+      expect(normalizeGuardPercent(value, fallback)).toBe(fallback);
+    }
+  });
+
+  it("preserves finite percentages including an explicit zero", () => {
+    expect(normalizeGuardPercent(25, DEFAULT_SALES_FLOOR_PERCENT)).toBe(25);
+    expect(normalizeGuardPercent(0, DEFAULT_DAMPING_RULE.outlierPercent)).toBe(0);
+    expect(normalizeGuardPercent(0, DEFAULT_SALES_FLOOR_PERCENT)).toBe(0);
+  });
+});
 
 describe("workbench pricing strategies", () => {
   it("offers every strategy exactly once in the picker list", () => {

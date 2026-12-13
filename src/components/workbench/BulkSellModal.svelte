@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
+  import { SvelteMap, SvelteSet } from "svelte/reactivity";
 
   import WorkbenchQueueRow from "./WorkbenchQueueRow.svelte";
   import WorkbenchReview from "./WorkbenchReview.svelte";
@@ -25,6 +26,7 @@
   import {
     DEFAULT_DAMPING_RULE,
     isMedianStrategy,
+    normalizeGuardPercent,
     WORKBENCH_STRATEGY_IDS,
     type StrategyConfig,
     type WorkbenchStrategyId,
@@ -47,7 +49,9 @@
     loadQueueMarketData,
     mergeQueueRows,
     planTotals,
+    pricingLoadsPending,
     rowNeedsOverride,
+    rowSalesFloorUnchecked,
     rowSafetyKey,
     rowsNeedingMarketData,
     setRowQuantity,
@@ -170,23 +174,32 @@
   let marginPercent = $state(20);
   let medianOffset = $state(0);
   let medianLoads = $state(0);
+  let salesLoads = $state(0);
   // Per row the newest apply wins, so a slow median load never overwrites a later one.
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   const rowApplyTokens = new Map<string, number>();
   // Sales references stay relevant across strategy changes.
-  const salesLoadTokens = new Map<string, number>();
+  const salesLoadTokens = new SvelteMap<string, number>();
+  const rowsAwaitingSalesBatch = new SvelteSet<string>();
   let applyCounter = 0;
   let dampMinBelow = $state(DEFAULT_DAMPING_RULE.minListingsBelow);
   let dampMaxPercent = $state(DEFAULT_DAMPING_RULE.maxDropPercent);
   let dampMaxPlat = $state(DEFAULT_DAMPING_RULE.maxDropPlat);
-  let outlierPercent = $state(DEFAULT_DAMPING_RULE.outlierPercent);
-  let salesFloorPercent = $state(DEFAULT_SALES_FLOOR_PERCENT);
+  let outlierPercentInput = $state<number | null | undefined>(DEFAULT_DAMPING_RULE.outlierPercent);
+  let salesFloorPercentInput = $state<number | null | undefined>(DEFAULT_SALES_FLOOR_PERCENT);
+
+  const salesFloorPercent = $derived(
+    normalizeGuardPercent(salesFloorPercentInput, DEFAULT_SALES_FLOOR_PERCENT),
+  );
+  const pricingPending = $derived(
+    pricingLoadsPending(medianLoads, salesLoads) || rowsAwaitingSalesBatch.size > 0,
+  );
 
   const dampingRule = $derived({
     minListingsBelow: dampMinBelow,
     maxDropPercent: dampMaxPercent,
     maxDropPlat: dampMaxPlat,
-    outlierPercent,
+    outlierPercent: normalizeGuardPercent(outlierPercentInput, DEFAULT_DAMPING_RULE.outlierPercent),
   });
 
   const queueFilter = $derived({
@@ -201,6 +214,14 @@
 
   const totals = $derived(planTotals(rows, salesFloorPercent));
   const heldCount = $derived(heldSelectedRows(rows, salesFloorPercent).length);
+  const uncheckedSalesCount = $derived(
+    rows.filter(
+      (row) =>
+        row.selected &&
+        row.quantity > 0 &&
+        rowSalesFloorUnchecked(row, salesFloorPercent, salesLoading(row)),
+    ).length,
+  );
   const previewFailures = $derived(
     (preview?.rows ?? [])
       .filter((row) => !row.ok)
@@ -336,6 +357,7 @@
           marketDone += 1;
           const current = rows.find((row) => row.rowId === target.rowId);
           if (!current) return;
+          if (book?.sell) rowsAwaitingSalesBatch.add(target.rowId);
           const config = strategyConfig();
           claimRows([target.rowId]);
           let next = attachMarketData(current, book?.sell ?? null, book?.buy ?? null, myOrders);
@@ -356,10 +378,12 @@
       if (config.id !== "median-48h" || marketAbort) {
         void loadSalesMedians(rows.filter((row) => ids.has(row.rowId) && row.sellBook));
       }
+      rowsAwaitingSalesBatch.clear();
       if (isMedianStrategy(config.id) && !marketAbort) {
         await applyConfigToRows(config, ids, () => marketAbort);
       }
     } finally {
+      rowsAwaitingSalesBatch.clear();
       marketBusy = false;
     }
   }
@@ -379,20 +403,33 @@
     return token;
   }
 
+  function salesLoading(row: QueueRow): boolean {
+    return salesLoadTokens.has(row.rowId) || rowsAwaitingSalesBatch.has(row.rowId);
+  }
+
   async function loadSalesMedians(targets: QueueRow[], isCancelled?: () => boolean): Promise<void> {
     if (!targets.length) return;
-    const token = claimRows(
-      targets.map((row) => row.rowId),
-      salesLoadTokens,
-    );
+    const ids = targets.map((row) => row.rowId);
+    const token = claimRows(ids, salesLoadTokens);
     const stopped = () => destroyed || isCancelled?.() === true;
-    await workbenchMedianLoader.load("median-48h", targets, stopped);
-    if (stopped()) return;
-    rows = rows.map((row) =>
-      salesLoadTokens.get(row.rowId) === token
-        ? { ...row, salesMedian48h: workbenchMedianLoader.peek("median-48h", row)?.median ?? null }
-        : row,
-    );
+    salesLoads += 1;
+    try {
+      await workbenchMedianLoader.load("median-48h", targets, stopped);
+      if (stopped()) return;
+      rows = rows.map((row) =>
+        salesLoadTokens.get(row.rowId) === token
+          ? {
+              ...row,
+              salesMedian48h: workbenchMedianLoader.peek("median-48h", row)?.median ?? null,
+            }
+          : row,
+      );
+    } finally {
+      for (const id of ids) {
+        if (salesLoadTokens.get(id) === token) salesLoadTokens.delete(id);
+      }
+      salesLoads -= 1;
+    }
   }
 
   async function applyConfigToRows(
@@ -510,6 +547,7 @@
   }
 
   async function executePlan(): Promise<void> {
+    if (pricingPending) return;
     lastError = null;
     const now = Date.now();
     const { plan, overCap } = buildPlanFromRows(rows, now, myOrders, salesFloorPercent);
@@ -552,7 +590,7 @@
       ].join("\n"),
       t,
     );
-    if (!confirmed) return;
+    if (!confirmed || pricingPending) return;
     // Fresh snapshot at confirm time: the safety engine has the final word.
     const planRowIds = new Set(plan.rows.map((row) => row.rowId));
     const snapshot = captureSafetySnapshot(
@@ -996,7 +1034,7 @@
               min="0"
               max="99"
               data-workbench-outlier-percent
-              bind:value={outlierPercent}
+              bind:value={outlierPercentInput}
             />
           </label>
           <label class={LABEL_CLASS} title={t("workbench.damping.salesFloorPercentHint")}>
@@ -1007,7 +1045,7 @@
               min="0"
               max="100"
               data-workbench-sales-floor-percent
-              bind:value={salesFloorPercent}
+              bind:value={salesFloorPercentInput}
             />
           </label>
         </fieldset>
@@ -1039,6 +1077,7 @@
               onManualPrice={changeManualPrice}
               onOverride={acknowledgeOverride}
               {salesFloorPercent}
+              salesLoading={salesLoading(row)}
               onconfirmsales={confirmSalesFloor}
               onToggleLock={changeLock}
               onToggleSetKeep={changeSetKeep}
@@ -1118,6 +1157,11 @@
           {t("workbench.execute.heldRows", { count: heldCount })}
         </span>
       {/if}
+      {#if uncheckedSalesCount > 0}
+        <span class="text-sm text-text-muted">
+          {t("workbench.execute.uncheckedSalesRows", { count: uncheckedSalesCount })}
+        </span>
+      {/if}
       {#if totals.rows > WORKBENCH_MAX_ROWS_PER_RUN}
         <span class="text-sm text-warning">
           {t("workbench.error.overCap", { cap: WORKBENCH_MAX_ROWS_PER_RUN })}
@@ -1168,7 +1212,7 @@
             !ordersReady ||
             ordersBusy ||
             running ||
-            medianLoads > 0 ||
+            pricingPending ||
             reviewRequired ||
             unpricedCount > 0 ||
             totals.rows === 0}

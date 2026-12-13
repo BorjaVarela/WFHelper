@@ -5,6 +5,7 @@
     rowBelowSalesFloor,
     rowHeldBySalesFloor,
     rowNeedsOverride,
+    rowSalesFloorUnchecked,
     rowWarnings,
     type WorkbenchQueueRow,
     type WorkbenchQueueWarning,
@@ -28,6 +29,7 @@
     onManualPrice: (row: WorkbenchQueueRow, price: number | null) => void;
     onOverride: (row: WorkbenchQueueRow) => void;
     salesFloorPercent: number;
+    salesLoading: boolean;
     onconfirmsales: (row: WorkbenchQueueRow, checked: boolean) => void;
     onToggleLock: (row: WorkbenchQueueRow) => void;
     onToggleSetKeep: (row: WorkbenchQueueRow) => void;
@@ -46,6 +48,7 @@
     onManualPrice,
     onOverride,
     salesFloorPercent,
+    salesLoading,
     onconfirmsales,
     onToggleLock,
     onToggleSetKeep,
@@ -182,6 +185,8 @@
     {/if}
     {#if median != null}
       <div>{t("workbench.row.median48h", { price: median })}</div>
+    {:else if rowSalesFloorUnchecked(row, salesFloorPercent, salesLoading)}
+      <div class="opacity-70">{t("workbench.row.salesFloorUnchecked")}</div>
     {/if}
     {#if ignored}
       <div class="opacity-70">{ignored}</div>

@@ -41,6 +41,10 @@ export const DEFAULT_DAMPING_RULE: DampingRule = {
   outlierPercent: 40,
 };
 
+export function normalizeGuardPercent(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
 export type WorkbenchStrategyId =
   | "match-cheapest"
   | "cheapest-minus-one"
