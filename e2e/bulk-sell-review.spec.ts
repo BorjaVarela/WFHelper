@@ -132,9 +132,13 @@ test.describe("Bulk sell review", () => {
     const summary = footer.locator("[data-workbench-confirm-summary]");
     const send = footer.locator("[data-workbench-confirm-send]");
     const strip = footer.locator("[data-workbench-run-strip]");
+    const spareDefault = page.locator("[data-workbench-spare-default]");
+    const safetyReset = page.locator("[data-workbench-safety-reset]");
     await expect(execute).toHaveText("List 1");
     await execute.click();
     await expect(summary).toBeVisible();
+    await expect(spareDefault).toBeDisabled();
+    await expect(safetyReset).toBeDisabled();
     await expect(summary).toHaveText("1 update · 1 item · 61p total");
     const line = footer.locator("[data-workbench-confirm-line]");
     await expect(line).toHaveCount(1);
@@ -146,6 +150,8 @@ test.describe("Bulk sell review", () => {
 
     await page.keyboard.press("Enter");
     await expect(summary).toBeHidden();
+    await expect(spareDefault).toBeEnabled();
+    await expect(safetyReset).toBeEnabled();
     await expect(execute).toBeEnabled();
     await expect(strip).toHaveCount(0);
 

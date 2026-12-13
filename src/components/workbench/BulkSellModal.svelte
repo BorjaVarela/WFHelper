@@ -868,8 +868,9 @@
   }
 
   async function resetSafetySettings(): Promise<void> {
+    if (listingReview !== null) return;
     const confirmed = await confirmWithDialog(t("workbench.safety.resetConfirm"), t);
-    if (!confirmed) return;
+    if (!confirmed || listingReview !== null) return;
     resetInventorySafety();
     refreshSafety();
   }
@@ -890,6 +891,7 @@
   }
 
   function changeSpareDefault(event: Event): void {
+    if (listingReview !== null) return;
     const value = Number((event.currentTarget as HTMLInputElement).value);
     if (Number.isFinite(value) && value >= 0) {
       setSpareDefault(Math.floor(value));
@@ -951,10 +953,18 @@
             type="number"
             min="0"
             value={$inventorySafety.spareDefault}
+            disabled={listingReview !== null}
+            data-workbench-spare-default
             onchange={changeSpareDefault}
           />
         </label>
-        <button type="button" class="btn-secondary btn-sm" onclick={resetSafetySettings}>
+        <button
+          type="button"
+          class="btn-secondary btn-sm"
+          disabled={listingReview !== null}
+          data-workbench-safety-reset
+          onclick={resetSafetySettings}
+        >
           {t("workbench.safety.reset")}
         </button>
         <button
