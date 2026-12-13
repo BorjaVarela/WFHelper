@@ -28,6 +28,7 @@ let _pollingActive = false;
 let pollSession = 0;
 let generation = 0;
 let _running = false;
+let _inFlight: Promise<boolean> | null = null;
 let _lastRunAt: number | null = null;
 let _lastRunOk: boolean | null = null;
 let _lastRunReason: HelperRunReason | null = null;
@@ -238,9 +239,13 @@ async function runOnceLinux(started: number): Promise<boolean> {
 }
 
 export function runOnce(): Promise<boolean> {
-  if (_running) return Promise.resolve(false);
-  if (!IS_WINDOWS) return runOnceLinux(generation);
-  return runOnceWindows(generation);
+  if (_inFlight) return _inFlight;
+
+  const run = (IS_WINDOWS ? runOnceWindows(generation) : runOnceLinux(generation)).finally(() => {
+    if (_inFlight === run) _inFlight = null;
+  });
+  _inFlight = run;
+  return run;
 }
 
 // The external warframe-api-helper exe is no longer used: since build 2026.12.08.23.26
@@ -499,6 +504,7 @@ export function cancelForQuit(): void {
   stopPolling();
   generation += 1;
   _running = false;
+  _inFlight = null;
 }
 
 function assertHttps(url: string): void {
