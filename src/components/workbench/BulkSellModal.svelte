@@ -138,9 +138,6 @@
   // Rows named one by one in the confirm dialog; main truncates the message.
   const CONFIRM_ROW_PREVIEW = 8;
 
-  // Display only. Bulk ticks cover every filtered row, not this slice.
-  const QUEUE_DISPLAY_CAP = 100;
-
   const FIELD_CLASS =
     "rounded-[var(--radius-md)] border border-[color:var(--ui-control-border)] " +
     "bg-[var(--ui-control-bg)] px-2 py-1.5 text-sm text-text-primary outline-none " +
@@ -258,7 +255,7 @@
     listed: listedFilter,
   });
   const filteredRows = $derived(filterQueueRows(rows, queueFilter));
-  const visibleRows = $derived(filteredRows.slice(0, QUEUE_DISPLAY_CAP));
+  let queueTable: ReturnType<typeof WorkbenchQueueTable>;
   const noPriceHidden = $derived(unpricedHiddenCount(rows, queueFilter));
   const selectedCount = $derived(rows.filter((row) => row.selected).length);
   const remainingMarketCount = $derived(rowsNeedingMarketData(rows).length);
@@ -670,9 +667,8 @@
   );
 
   const separator = $derived($locale === "zh" ? "，" : ", ");
-  const queueSummary = $derived.by(() => {
+  function queueSummary(shown: number): string {
     const total = rows.length;
-    const shown = visibleRows.length;
     const summary = t(total === 1 ? "workbench.queueSummaryOne" : "workbench.queueSummaryOther", {
       total,
       selected: selectedCount,
@@ -680,7 +676,7 @@
     return shown < total
       ? summary + separator + t("workbench.queueSummaryShown", { shown })
       : summary;
-  });
+  }
 
   const nothingToList = $derived.by(() => {
     if (reason?.kind !== "nothing-to-list") return "";
@@ -738,10 +734,11 @@
   async function showItem(row: QueueRow | undefined): Promise<void> {
     if (!row) return;
     // A filter or the display cap can hide the first blocked item.
-    if (!visibleRows.includes(row)) {
+    if (!queueTable.isVisible(row.rowId)) {
       filter = row.itemName;
       minPlat = maxPlat = null;
       listedFilter = "all";
+      queueTable.reveal(row.rowId);
       await tick();
     }
     document
@@ -1257,7 +1254,11 @@
       <WorkbenchQueueTable
         totalCount={rows.length}
         {queueSummary}
-        {visibleRows}
+        bind:this={queueTable}
+        {filteredRows}
+        {selectFiltered}
+        pricingSettled={queueBuilt && !pricingPending}
+        runRows={new Map(run?.rows.map((row) => [row.rowId, row]))}
         {ordersReady}
         inventorySafety={$inventorySafety}
         {t}
