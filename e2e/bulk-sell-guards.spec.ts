@@ -257,12 +257,12 @@ test.describe("Bulk sell price guards", () => {
     await percentOffset.fill(previousPercentOffset);
 
     await strategy.selectOption("bounded-cheapest-average");
-    await expect(bar.getByLabel("Average of cheapest")).toBeVisible();
-    await expect(bar.getByLabel("Above cheapest (%)")).toBeVisible();
+    await expect(bar.getByLabel("Listings")).toBeVisible();
+    await expect(bar.getByLabel("Within (%) of cheapest")).toBeVisible();
     await bar.screenshot({ path: test.info().outputPath("bulk-sell-pricing-bounded.png") });
 
     await strategy.selectOption("target-margin");
-    await expect(bar.getByLabel("Cost (p)")).toBeVisible();
+    await expect(bar.getByLabel("Your cost (p)")).toBeVisible();
     await expect(bar.getByLabel("Margin %")).toBeVisible();
     await bar.screenshot({ path: test.info().outputPath("bulk-sell-pricing-margin.png") });
 
