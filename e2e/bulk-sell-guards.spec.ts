@@ -136,6 +136,22 @@ test.describe("Bulk sell price guards", () => {
     await expect(row.getByText("ignored 1 listing at 1p")).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath("bulk-sell-live-guard.png") });
   });
+
+  test("shows a pricing hint while a price guard is empty", async () => {
+    const guards = page.getByRole("group", { name: /price guards/i });
+    const minUndercutters = guards.getByLabel("Min. undercutters", { exact: true });
+    const previousValue = await minUndercutters.inputValue();
+    const hint = page.locator("[data-workbench-pricing-invalid]");
+
+    await minUndercutters.fill("");
+    await expect(hint).toBeVisible();
+    await expect(hint).toHaveText("Prices update once every pricing field has a number.");
+    await hint.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath("bulk-sell-pricing-invalid.png") });
+
+    await minUndercutters.fill(previousValue);
+    await expect(hint).toHaveCount(0);
+  });
 });
 
 test.describe("Bulk sell with unavailable recent sales", () => {
