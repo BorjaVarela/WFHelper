@@ -2,12 +2,18 @@
   import type { MessageKey, Translator } from "../../lib/i18n.js";
   import {
     effectivePrice,
+    rowBelowSalesFloor,
+    rowHeldBySalesFloor,
     rowNeedsOverride,
     rowWarnings,
     type WorkbenchQueueRow,
     type WorkbenchQueueWarning,
   } from "../../lib/tradeWorkbench/queueModel.js";
   import type { WorkbenchDampingReason } from "../../lib/tradeWorkbench/pricingStrategies.js";
+  import {
+    ignoredListingsLabel,
+    suggestionTooltip,
+  } from "../../lib/tradeWorkbench/strategyLabels.js";
 
   interface Props {
     row: WorkbenchQueueRow;
@@ -40,6 +46,7 @@
     onManualPrice,
     onOverride,
     salesFloorPercent,
+    onconfirmsales,
     onToggleLock,
     onToggleSetKeep,
     onSpare,
@@ -62,6 +69,8 @@
   const warnings = $derived(rowWarnings(row, salesFloorPercent));
   const needsOverride = $derived(rowNeedsOverride(row));
   const price = $derived(effectivePrice(row));
+  const median = $derived(row.salesMedian48h == null ? null : Math.round(row.salesMedian48h));
+  const ignored = $derived(row.suggestion && ignoredListingsLabel(row.suggestion.inputs, t));
 
   const reservationTitle = $derived(
     row.verdict.reservations
@@ -146,6 +155,17 @@
         {t("workbench.row.override")}
       </label>
     {/if}
+    {#if median != null && rowBelowSalesFloor(row, salesFloorPercent)}
+      <label class="flex items-center gap-1 text-xs text-danger">
+        <input
+          type="checkbox"
+          checked={!rowHeldBySalesFloor(row, salesFloorPercent)}
+          data-workbench-confirm-sales
+          onchange={(event) => onconfirmsales(row, event.currentTarget.checked)}
+        />
+        {t("workbench.row.confirmSales", { median })}
+      </label>
+    {/if}
   </div>
 
   <div class="text-right text-xs opacity-80">
@@ -160,11 +180,17 @@
     {:else}
       <span class="opacity-50">{t("workbench.row.noMarketData")}</span>
     {/if}
+    {#if median != null}
+      <div>{t("workbench.row.median48h", { price: median })}</div>
+    {/if}
+    {#if ignored}
+      <div class="opacity-70">{ignored}</div>
+    {/if}
   </div>
 
   <div class="flex items-center gap-1">
     {#if row.suggestion?.price != null}
-      <span class="text-xs opacity-70" title={JSON.stringify(row.suggestion.inputs)}>
+      <span class="text-xs opacity-70" title={suggestionTooltip(row.suggestion, t)}>
         {row.suggestion.price}p ({Math.round(row.suggestion.confidence * 100)}%)
         {#if row.suggestion.damping}
           <span class="text-warning">{t(DAMPING_KEYS[row.suggestion.damping.reason])}</span>
