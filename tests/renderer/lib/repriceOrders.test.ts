@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   buildRepriceRows,
   priceRepriceRow,
+  REPRICE_AVERAGE_DEFAULTS,
+  REPRICE_STRATEGY_IDS,
   repriceRowsToSend,
   repriceTotals,
   runReprice,
@@ -33,6 +35,23 @@ function order(overrides: Partial<WfmOrder> = {}): WfmOrder {
 function listing(platinum: number, userName = "someone"): PricingListing {
   return { platinum, quantity: 1, status: "ingame", userName };
 }
+
+describe("Reprice Orders strategies", () => {
+  it("offers every workbench strategy except manual and target-margin", () => {
+    expect(REPRICE_STRATEGY_IDS).toEqual([
+      "median-48h",
+      "median-90d",
+      "match-cheapest",
+      "cheapest-minus-one",
+      "percent-offset",
+      "bounded-cheapest-average",
+    ]);
+  });
+
+  it("matches the Bulk Sell bounded average defaults", () => {
+    expect(REPRICE_AVERAGE_DEFAULTS).toEqual({ count: 5, thresholdPercent: 10 });
+  });
+});
 
 describe("buildRepriceRows", () => {
   it("drops orders with no slug to price against", () => {
