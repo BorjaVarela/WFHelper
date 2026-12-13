@@ -229,14 +229,21 @@ test.describe("Bulk sell price guards", () => {
 
   test("marks an empty price guard invalid while signed out", async () => {
     const guards = await openGuards(page);
-    const minUndercutters = guards.getByLabel("Cheaper listings needed");
-    const previousValue = await minUndercutters.inputValue();
+    const execute = page.locator("[data-workbench-execute]");
+    for (const [label, invalidValue] of [
+      ["Cheaper listings needed", ""],
+      ["Biggest price drop (%)", "0"],
+      ["Hold if below 48h sales (%)", "120"],
+    ]) {
+      const input = guards.getByLabel(label);
+      const previousValue = await input.inputValue();
+      await input.fill(invalidValue);
+      await expect(input).toHaveAttribute("aria-invalid", "true");
+      await expect(execute).toBeDisabled();
 
-    await minUndercutters.fill("");
-    await expect(minUndercutters).toHaveAttribute("aria-invalid", "true");
-    await expect(page.locator("[data-workbench-execute]")).toBeDisabled();
-
-    await minUndercutters.fill(previousValue);
+      await input.fill(previousValue);
+      await expect(input).toHaveAttribute("aria-invalid", "false");
+    }
   });
 
   test("remembers strategy, offset and guard after reopening Bulk Sell and restarting Electron", async () => {
@@ -257,7 +264,7 @@ test.describe("Bulk sell price guards", () => {
     await percentOffset.fill(previousPercentOffset);
 
     await strategy.selectOption("bounded-cheapest-average");
-    await expect(bar.getByLabel("Listings")).toBeVisible();
+    await expect(bar.getByLabel("Listings", { exact: true })).toBeVisible();
     await expect(bar.getByLabel("Within (%) of cheapest")).toBeVisible();
     await bar.screenshot({ path: test.info().outputPath("bulk-sell-pricing-bounded.png") });
 

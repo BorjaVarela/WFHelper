@@ -109,16 +109,21 @@ describe("loading workbench pricing", () => {
     );
   });
 
-  it("floors average size, requires enough whole listings for depth and rounds plat", async () => {
-    const { normalizeWorkbenchPricing } = await loadStore();
-    expect(
-      normalizeWorkbenchPricing({
+  it("rounds legacy fractional settings when loading storage", async () => {
+    const { workbenchPricing } = await loadStore(
+      JSON.stringify({
         averageCount: 3.9,
         dampMinBelow: 1.1,
         medianOffset: -1.7,
         dampMaxPlat: 7.8,
       }),
-    ).toMatchObject({ averageCount: 3, dampMinBelow: 2, medianOffset: -2, dampMaxPlat: 8 });
+    );
+    expect(get(workbenchPricing)).toMatchObject({
+      averageCount: 3,
+      dampMinBelow: 2,
+      medianOffset: -2,
+      dampMaxPlat: 8,
+    });
   });
 
   it.each([undefined, "{broken"])("holds a low suggestion with storage %s", async (raw) => {
@@ -136,6 +141,35 @@ describe("loading workbench pricing", () => {
 });
 
 describe("saving workbench pricing", () => {
+  it.each([
+    ["percentOffset", -3.5, true],
+    ["averageCount", 1, true],
+    ["averageCount", 2.5, false],
+    ["averageThreshold", 0, true],
+    ["marginPercent", 12.5, true],
+    ["medianOffset", -3, true],
+    ["medianOffset", -1.7, false],
+    ["dampMinBelow", 0, true],
+    ["dampMinBelow", 1.1, false],
+    ["dampMaxPercent", 0, false],
+    ["dampMaxPercent", 1, true],
+    ["dampMaxPlat", 1, true],
+    ["dampMaxPlat", 7.8, false],
+    ["outlierPercent", 99, true],
+    ["outlierPercent", 100, false],
+    ["salesFloorPercent", 100, true],
+    ["salesFloorPercent", 120, false],
+  ] as const)("%s validity for %s is %s and matches persistence", async (key, value, valid) => {
+    const mod = await loadStore();
+    const expected = valid ? value : mod.DEFAULT_WORKBENCH_PRICING[key];
+    expect(mod.isValidPricingField(key, value)).toBe(valid);
+    mod.setWorkbenchPricing({ ...mod.DEFAULT_WORKBENCH_PRICING, [key]: value });
+    expect(get(mod.workbenchPricing)[key]).toBe(expected);
+    expect(JSON.parse(storage.get(STORAGE_KEY)!)[key]).toBe(expected);
+    const reopened = await loadStore();
+    expect(get(reopened.workbenchPricing)[key]).toBe(expected);
+  });
+
   it("round trips the global settings without writing item cost", async () => {
     const mod = await loadStore();
     const next = { ...custom, marginCost: 25 };

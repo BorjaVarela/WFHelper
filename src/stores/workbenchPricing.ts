@@ -31,36 +31,66 @@ export const DEFAULT_WORKBENCH_PRICING = {
 type Pricing = typeof DEFAULT_WORKBENCH_PRICING;
 type NumberField = Exclude<keyof Pricing, "strategyId">;
 
-function normalize(parsed: unknown, fallback: Pricing): Pricing {
+const numberFields: Record<
+  NumberField,
+  { min?: number; max?: number; round?: (value: number) => number }
+> = {
+  percentOffset: {},
+  averageCount: { min: 1, round: Math.floor },
+  averageThreshold: { min: 0 },
+  marginPercent: {},
+  medianOffset: { round: Math.round },
+  dampMinBelow: { min: 0, round: Math.ceil },
+  dampMaxPercent: { min: 1 },
+  dampMaxPlat: { min: 1, round: Math.round },
+  outlierPercent: { min: 0, max: 99 },
+  salesFloorPercent: { min: 0, max: 100 },
+};
+
+function isPricingNumberInRange(key: NumberField, value: number): boolean {
+  const { min = -Infinity, max = Infinity } = numberFields[key];
+  return Number.isFinite(value) && value >= min && value <= max;
+}
+
+export function isValidPricingField(key: NumberField, value: unknown): boolean {
+  return (
+    typeof value === "number" &&
+    isPricingNumberInRange(key, value) &&
+    (!numberFields[key].round || Number.isInteger(value))
+  );
+}
+
+function normalize(parsed: unknown, fallback: Pricing, migrateLegacy = false): Pricing {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { ...fallback };
   const fields = parsed as Record<string, unknown>;
-  // Finite signed offsets and margin. Count and drop caps >= 1, threshold and depth >= 0,
-  // outliers 0–99 and sales floor 0–100. Zero disables depth, outliers or the floor.
-  function numeric(key: NumberField, min = -Infinity, max = Infinity): number {
+  function numeric(key: NumberField): number {
     const value = fields[key];
-    return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max
-      ? value
-      : fallback[key];
+    if (typeof value !== "number") return fallback[key];
+    if (isValidPricingField(key, value)) return value;
+    const { round } = numberFields[key];
+    if (migrateLegacy && round && isPricingNumberInRange(key, value)) return round(value);
+    return fallback[key];
   }
 
   return {
     strategyId:
       WORKBENCH_STRATEGY_IDS.find((id) => id === fields.strategyId) ?? fallback.strategyId,
     percentOffset: numeric("percentOffset"),
-    averageCount: Math.floor(numeric("averageCount", 1)),
-    averageThreshold: numeric("averageThreshold", 0),
+    averageCount: numeric("averageCount"),
+    averageThreshold: numeric("averageThreshold"),
     marginPercent: numeric("marginPercent"),
-    medianOffset: Math.round(numeric("medianOffset")),
-    dampMinBelow: Math.ceil(numeric("dampMinBelow", 0)),
-    dampMaxPercent: numeric("dampMaxPercent", 1),
-    dampMaxPlat: Math.round(numeric("dampMaxPlat", 1)),
-    outlierPercent: numeric("outlierPercent", 0, 99),
-    salesFloorPercent: numeric("salesFloorPercent", 0, 100),
+    medianOffset: numeric("medianOffset"),
+    dampMinBelow: numeric("dampMinBelow"),
+    dampMaxPercent: numeric("dampMaxPercent"),
+    dampMaxPlat: numeric("dampMaxPlat"),
+    outlierPercent: numeric("outlierPercent"),
+    salesFloorPercent: numeric("salesFloorPercent"),
   };
 }
 
 export function normalizeWorkbenchPricing(parsed: unknown): Pricing {
-  return normalize(parsed, DEFAULT_WORKBENCH_PRICING);
+  // Recover fractional values from legacy storage while keeping new edits strict.
+  return normalize(parsed, DEFAULT_WORKBENCH_PRICING, true);
 }
 
 const store = writable(

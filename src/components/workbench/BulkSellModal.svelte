@@ -20,7 +20,11 @@
   import { inventorySelection } from "../../stores/inventorySelection.js";
   import { setMarketViewState } from "../../stores/market.js";
   import { relicDb } from "../../stores/relics.js";
-  import { setWorkbenchPricing, workbenchPricing } from "../../stores/workbenchPricing.js";
+  import {
+    isValidPricingField,
+    setWorkbenchPricing,
+    workbenchPricing,
+  } from "../../stores/workbenchPricing.js";
   import { safeToList, SAFETY_REASON_KEYS } from "../../lib/inventory/safetyRules.js";
   import { setRootOf } from "../../lib/inventory/fullSets.js";
   import { confirmWithDialog, invoke, tradeInvoke } from "../../lib/ipc.js";
@@ -212,17 +216,39 @@
   });
 
   const liveConfig = $derived(strategyConfig());
-  // Books can arrive while a number input is temporarily empty.
-  const pricingInputsValid = $derived(
-    Object.entries(liveConfig).every(([key, value]) => key === "id" || Number.isFinite(value)) &&
-      [
-        dampMinBelow,
-        dampMaxPercent,
-        dampMaxPlat,
-        outlierPercentInput,
-        salesFloorPercentInput,
-      ].every(Number.isFinite),
-  );
+  // Books can arrive while a pricing input is invalid.
+  const pricingInputsValid = $derived.by(() => {
+    if (
+      !isValidPricingField("dampMinBelow", dampMinBelow) ||
+      !isValidPricingField("dampMaxPercent", dampMaxPercent) ||
+      !isValidPricingField("dampMaxPlat", dampMaxPlat) ||
+      !isValidPricingField("outlierPercent", outlierPercentInput) ||
+      !isValidPricingField("salesFloorPercent", salesFloorPercentInput)
+    ) {
+      return false;
+    }
+
+    const config = liveConfig;
+    switch (config.id) {
+      case "percent-offset":
+        return isValidPricingField("percentOffset", config.percent);
+      case "bounded-cheapest-average":
+        return (
+          isValidPricingField("averageCount", config.count) &&
+          isValidPricingField("averageThreshold", config.thresholdPercent)
+        );
+      case "target-margin":
+        return (
+          Number.isFinite(config.costPlat) &&
+          isValidPricingField("marginPercent", config.marginPercent)
+        );
+      case "median-48h":
+      case "median-90d":
+        return isValidPricingField("medianOffset", config.offsetPlat);
+      default:
+        return true;
+    }
+  });
   const pricingPending = $derived(
     pricingLoadsPending({
       medianLoads,

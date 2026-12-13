@@ -13,7 +13,11 @@
     type WorkbenchStrategyId,
   } from "../../lib/tradeWorkbench/pricingStrategies.js";
   import { STRATEGY_KEYS } from "../../lib/tradeWorkbench/strategyLabels.js";
-  import { DEFAULT_WORKBENCH_PRICING, guardsAtDefaults } from "../../stores/workbenchPricing.js";
+  import {
+    DEFAULT_WORKBENCH_PRICING,
+    guardsAtDefaults,
+    isValidPricingField,
+  } from "../../stores/workbenchPricing.js";
 
   interface Props {
     strategyId: WorkbenchStrategyId;
@@ -89,7 +93,7 @@
       <input
         class={PRICING_FIELD_CLASS}
         type="number"
-        aria-invalid={!Number.isFinite(percentOffset)}
+        aria-invalid={!isValidPricingField("percentOffset", percentOffset)}
         bind:value={percentOffset}
       />
     </label>
@@ -100,7 +104,7 @@
         class={PRICING_FIELD_CLASS}
         type="number"
         min="1"
-        aria-invalid={!Number.isFinite(averageCount)}
+        aria-invalid={!isValidPricingField("averageCount", averageCount)}
         bind:value={averageCount}
       />
     </label>
@@ -110,7 +114,7 @@
         class={PRICING_FIELD_CLASS}
         type="number"
         min="0"
-        aria-invalid={!Number.isFinite(averageThreshold)}
+        aria-invalid={!isValidPricingField("averageThreshold", averageThreshold)}
         bind:value={averageThreshold}
       />
     </label>
@@ -130,7 +134,7 @@
       <input
         class={PRICING_FIELD_CLASS}
         type="number"
-        aria-invalid={!Number.isFinite(marginPercent)}
+        aria-invalid={!isValidPricingField("marginPercent", marginPercent)}
         bind:value={marginPercent}
       />
     </label>
@@ -142,7 +146,7 @@
         type="number"
         step="1"
         data-workbench-median-offset
-        aria-invalid={!Number.isFinite(medianOffset)}
+        aria-invalid={!isValidPricingField("medianOffset", medianOffset)}
         bind:value={medianOffset}
       />
     </label>
@@ -192,7 +196,7 @@
           class={PRICING_FIELD_CLASS}
           type="number"
           min="0"
-          aria-invalid={!Number.isFinite(dampMinBelow)}
+          aria-invalid={!isValidPricingField("dampMinBelow", dampMinBelow)}
           bind:value={dampMinBelow}
         />
       </label>
@@ -204,7 +208,7 @@
           class={PRICING_FIELD_CLASS}
           type="number"
           min="1"
-          aria-invalid={!Number.isFinite(dampMaxPercent)}
+          aria-invalid={!isValidPricingField("dampMaxPercent", dampMaxPercent)}
           bind:value={dampMaxPercent}
         />
       </label>
@@ -216,7 +220,7 @@
           class={PRICING_FIELD_CLASS}
           type="number"
           min="1"
-          aria-invalid={!Number.isFinite(dampMaxPlat)}
+          aria-invalid={!isValidPricingField("dampMaxPlat", dampMaxPlat)}
           bind:value={dampMaxPlat}
         />
       </label>
@@ -230,7 +234,7 @@
           min="0"
           max="99"
           data-workbench-outlier-percent
-          aria-invalid={!Number.isFinite(outlierPercentInput)}
+          aria-invalid={!isValidPricingField("outlierPercent", outlierPercentInput)}
           bind:value={outlierPercentInput}
         />
       </label>
@@ -246,7 +250,7 @@
           min="0"
           max="100"
           data-workbench-sales-floor-percent
-          aria-invalid={!Number.isFinite(salesFloorPercentInput)}
+          aria-invalid={!isValidPricingField("salesFloorPercent", salesFloorPercentInput)}
           bind:value={salesFloorPercentInput}
         />
       </label>
