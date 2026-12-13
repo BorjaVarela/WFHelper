@@ -92,6 +92,14 @@ describe("priceRepriceRow", () => {
     const row = { ...base, sellBook: [listing(1, "low"), listing(60), listing(62)] };
     const priced = priceRepriceRow(row, { id: "cheapest-minus-one" }, null);
     expect(priced.nextPrice).toBe(59);
+    expect(priced.suggestionInputs).toMatchObject({ outliersIgnored: 1, lowestIgnored: 1 });
+
+    const withoutBook = priceRepriceRow(
+      { ...priced, sellBook: null },
+      { id: "cheapest-minus-one" },
+      null,
+    );
+    expect(withoutBook.suggestionInputs).toBeNull();
   });
 
   it("never counts our own listing as the competition", () => {
