@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CrackingPlanner from "./CrackingPlanner.svelte";
   import ItemImage from "../ItemImage.svelte";
   import ItemTile from "../ItemTile.svelte";
   import SegmentedControl from "../SegmentedControl.svelte";
@@ -446,6 +447,8 @@
     {/if}
   </div>
 {/if}
+
+<CrackingPlanner items={plan.items} />
 
 <style>
   .material-bar__fill {
