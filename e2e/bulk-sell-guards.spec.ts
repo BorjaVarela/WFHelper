@@ -228,11 +228,12 @@ test.describe("Bulk sell price guards", () => {
   });
 
   test("marks an empty price guard invalid while signed out", async () => {
+    const bar = page.locator("[data-workbench-strategy]");
+    const advanced = bar.locator("[data-workbench-pricing-advanced]");
     const guards = await openGuards(page);
     const execute = page.locator("[data-workbench-execute]");
     for (const [label, invalidValue] of [
       ["Cheaper listings needed", ""],
-      ["Biggest price drop (%)", "0"],
       ["Hold if below 48h sales (%)", "120"],
     ]) {
       const input = guards.getByLabel(label);
@@ -244,6 +245,23 @@ test.describe("Bulk sell price guards", () => {
       await input.fill(previousValue);
       await expect(input).toHaveAttribute("aria-invalid", "false");
     }
+
+    const dropPercent = bar.getByLabel("Biggest price drop (%)");
+    const previousValue = await dropPercent.inputValue();
+    await dropPercent.fill("0");
+    await expect(dropPercent).toHaveAttribute("aria-invalid", "true");
+    await advanced.click();
+    await expect(advanced).toHaveAttribute("aria-expanded", "true");
+    await expect(guards).toBeVisible();
+    await expect(dropPercent).toBeVisible();
+    await expect(dropPercent).toHaveAttribute("aria-invalid", "true");
+    await expect(bar.locator("[data-workbench-guards-status]")).toHaveText("Guards: fix values");
+    await expect(execute).toBeDisabled();
+
+    await dropPercent.fill(previousValue);
+    await expect(dropPercent).toHaveAttribute("aria-invalid", "false");
+    await expect(advanced).toHaveAttribute("aria-expanded", "false");
+    await expect(guards).toBeHidden();
   });
 
   test("remembers strategy, offset and guard after reopening Bulk Sell and restarting Electron", async () => {
@@ -436,15 +454,15 @@ test.describe("Bulk sell after signing in", () => {
     });
 
     const guards = await openGuards(page);
-    const minUndercutters = guards.getByLabel("Cheaper listings needed");
-    const previousValue = await minUndercutters.inputValue();
-    await minUndercutters.fill("");
+    const dropPercent = guards.getByLabel("Biggest price drop (%)");
+    const previousValue = await dropPercent.inputValue();
+    await dropPercent.fill("0");
     const reason = footer.locator('[data-workbench-blocked-reason="pricing-inputs"]');
     const hint = reason.locator("[data-workbench-pricing-invalid]");
     await expect(reason).toBeVisible();
-    await expect(hint).toHaveText("Fill in every pricing field to update prices");
+    await expect(hint).toHaveText("Fix the highlighted pricing fields to update prices");
     await expect(execute).toBeDisabled();
-    await expect(minUndercutters).toHaveAttribute("aria-invalid", "true");
+    await expect(dropPercent).toHaveAttribute("aria-invalid", "true");
     await page.screenshot({
       fullPage: true,
       path: test.info().outputPath("bulk-sell-pricing-invalid.png"),
@@ -453,7 +471,7 @@ test.describe("Bulk sell after signing in", () => {
       path: test.info().outputPath("bulk-sell-pricing-invalid-footer.png"),
     });
 
-    await minUndercutters.fill(previousValue);
+    await dropPercent.fill(previousValue);
     await expect(hint).toHaveCount(0);
     await expect(execute).toHaveText("List 1");
     await expect(execute).toBeEnabled();

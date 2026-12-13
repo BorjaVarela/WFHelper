@@ -1956,7 +1956,7 @@
   "workbench.blocked.held": "최근 거래가보다 낮아 {count}개 보류",
   "workbench.blocked.loading": "가격 업데이트 중...",
   "workbench.blocked.nothing": "등록할 항목 없음: {reasons}",
-  "workbench.blocked.pricingInputs": "가격을 업데이트하려면 모든 가격 설정란을 채워 주세요",
+  "workbench.blocked.pricingInputs": "가격을 업데이트하려면 표시된 가격 설정란을 고쳐 주세요",
   "workbench.blocked.protectedOne": "{count}개는 보호된 아이템 판매에 체크 필요",
   "workbench.blocked.protectedOther": "{count}개는 보호된 아이템 판매에 체크 필요",
   "workbench.blocked.quantity": "등록할 수량을 1개 이상으로 설정하세요",

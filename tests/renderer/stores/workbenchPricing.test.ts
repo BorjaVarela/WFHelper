@@ -109,8 +109,8 @@ describe("loading workbench pricing", () => {
     );
   });
 
-  it("rounds legacy fractional settings when loading storage", async () => {
-    const { workbenchPricing } = await loadStore(
+  it("defaults fractional values stored for integer fields", async () => {
+    const mod = await loadStore(
       JSON.stringify({
         averageCount: 3.9,
         dampMinBelow: 1.1,
@@ -118,12 +118,7 @@ describe("loading workbench pricing", () => {
         dampMaxPlat: 7.8,
       }),
     );
-    expect(get(workbenchPricing)).toMatchObject({
-      averageCount: 3,
-      dampMinBelow: 2,
-      medianOffset: -2,
-      dampMaxPlat: 8,
-    });
+    expect(get(mod.workbenchPricing)).toEqual(mod.DEFAULT_WORKBENCH_PRICING);
   });
 
   it.each([undefined, "{broken"])("holds a low suggestion with storage %s", async (raw) => {

@@ -57,6 +57,14 @@
     "flex flex-col items-start justify-end gap-1 text-sm text-text-secondary";
   const hintId = $props.id();
   let advanced = $state(false);
+  const guardsValid = $derived(
+    isValidPricingField("dampMinBelow", dampMinBelow) &&
+      isValidPricingField("dampMaxPercent", dampMaxPercent) &&
+      isValidPricingField("dampMaxPlat", dampMaxPlat) &&
+      isValidPricingField("outlierPercent", outlierPercentInput) &&
+      isValidPricingField("salesFloorPercent", salesFloorPercentInput),
+  );
+  const guardsShown = $derived(advanced || !guardsValid);
   const guardsDefault = $derived(
     outlierPercentInput != null &&
       salesFloorPercentInput != null &&
@@ -157,14 +165,20 @@
       type="button"
       class="btn-secondary btn-sm gap-1"
       data-workbench-pricing-advanced
-      aria-expanded={advanced}
+      aria-expanded={guardsShown}
       aria-controls="{hintId}-guards"
-      onclick={() => (advanced = !advanced)}
+      onclick={() => (advanced = !guardsShown)}
     >
-      <span aria-hidden="true">{advanced ? "▾" : "▸"}</span>
+      <span aria-hidden="true">{guardsShown ? "▾" : "▸"}</span>
       <span>{t("settings.categoryAdvanced")} ·</span>
       <span data-workbench-guards-status>
-        {t(guardsDefault ? "workbench.damping.statusDefault" : "workbench.damping.statusChanged")}
+        {t(
+          !guardsValid
+            ? "workbench.damping.statusInvalid"
+            : guardsDefault
+              ? "workbench.damping.statusDefault"
+              : "workbench.damping.statusChanged",
+        )}
       </span>
     </button>
     {#if !guardsDefault}
@@ -181,7 +195,7 @@
 
   <fieldset
     id="{hintId}-guards"
-    hidden={!advanced}
+    hidden={!guardsShown}
     class="min-w-0 basis-full rounded-[var(--radius-md)] border border-border p-3"
   >
     <legend class="px-1 font-display text-xs uppercase tracking-[0.06em] text-text-secondary">
