@@ -82,7 +82,3 @@ export function guardsAtDefaults(settings: typeof defaultGuards): boolean {
     (key) => settings[key] === defaultGuards[key],
   );
 }
-
-export function resetWorkbenchGuards(): void {
-  setWorkbenchPricing({ ...get(store), ...defaultGuards });
-}

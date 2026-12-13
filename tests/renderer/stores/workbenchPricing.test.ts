@@ -171,30 +171,17 @@ describe("saving workbench pricing", () => {
     expect(JSON.parse(storage.get(STORAGE_KEY)!)).toEqual(expected);
   });
 
-  it("detects every changed guard and resets only guards on disk and in memory", async () => {
-    const mod = await loadStore();
-    const defaults = mod.DEFAULT_WORKBENCH_PRICING;
+  it("detects when any guard differs from its default", async () => {
+    const { DEFAULT_WORKBENCH_PRICING: defaults, guardsAtDefaults } = await loadStore();
+    expect(guardsAtDefaults(defaults)).toBe(true);
     for (const key of [
       "dampMinBelow",
       "dampMaxPercent",
       "dampMaxPlat",
       "outlierPercent",
       "salesFloorPercent",
-    ]) {
-      expect(mod.guardsAtDefaults({ ...defaults, [key]: 1 })).toBe(false);
+    ] as const) {
+      expect(guardsAtDefaults({ ...defaults, [key]: defaults[key] + 1 })).toBe(false);
     }
-    mod.setWorkbenchPricing(custom);
-    mod.resetWorkbenchGuards();
-    const expected = {
-      ...custom,
-      dampMinBelow: defaults.dampMinBelow,
-      dampMaxPercent: defaults.dampMaxPercent,
-      dampMaxPlat: defaults.dampMaxPlat,
-      outlierPercent: defaults.outlierPercent,
-      salesFloorPercent: defaults.salesFloorPercent,
-    };
-    expect(mod.guardsAtDefaults(get(mod.workbenchPricing))).toBe(true);
-    expect(get(mod.workbenchPricing)).toEqual(expected);
-    expect(JSON.parse(storage.get(STORAGE_KEY)!)).toEqual(expected);
   });
 });

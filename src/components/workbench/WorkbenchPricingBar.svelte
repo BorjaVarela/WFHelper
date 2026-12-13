@@ -13,6 +13,7 @@
     type WorkbenchStrategyId,
   } from "../../lib/tradeWorkbench/pricingStrategies.js";
   import { STRATEGY_KEYS } from "../../lib/tradeWorkbench/strategyLabels.js";
+  import { DEFAULT_WORKBENCH_PRICING, guardsAtDefaults } from "../../stores/workbenchPricing.js";
 
   interface Props {
     strategyId: WorkbenchStrategyId;
@@ -47,150 +48,202 @@
   const t = $derived($tr);
 
   const PRICING_FIELD_CLASS = FIELD_CLASS + " w-20 aria-[invalid=true]:border-danger!";
-  const LABEL_CLASS =
-    "flex flex-col gap-1 font-display text-xs uppercase tracking-[0.04em] text-text-muted";
+  const LABEL_CLASS = "flex items-center gap-2 text-sm text-text-secondary";
+  const hintId = $props.id();
+  let advanced = $state(false);
+  const guardsDefault = $derived(
+    outlierPercentInput != null &&
+      salesFloorPercentInput != null &&
+      guardsAtDefaults({
+        dampMinBelow,
+        dampMaxPercent,
+        dampMaxPlat,
+        outlierPercent: outlierPercentInput,
+        salesFloorPercent: salesFloorPercentInput,
+      }),
+  );
+
+  function resetGuards() {
+    dampMinBelow = DEFAULT_WORKBENCH_PRICING.dampMinBelow;
+    dampMaxPercent = DEFAULT_WORKBENCH_PRICING.dampMaxPercent;
+    dampMaxPlat = DEFAULT_WORKBENCH_PRICING.dampMaxPlat;
+    outlierPercentInput = DEFAULT_WORKBENCH_PRICING.outlierPercent;
+    salesFloorPercentInput = DEFAULT_WORKBENCH_PRICING.salesFloorPercent;
+  }
 </script>
 
-<div class="grid gap-3 md:grid-cols-2" data-workbench-strategy>
-  <fieldset
-    class="flex flex-wrap content-start items-end gap-3 rounded-[var(--radius-md)] border border-border p-3"
-  >
-    <legend class="px-1 font-display text-xs uppercase tracking-[0.06em] text-text-secondary">
-      {t("workbench.section.pricing")}
-    </legend>
+<div class="flex flex-wrap items-center gap-3" data-workbench-strategy>
+  <label class={LABEL_CLASS}>
+    {t("workbench.priceAt")}
+    <select class="{FIELD_CLASS} w-52" bind:value={strategyId}>
+      {#each WORKBENCH_STRATEGY_IDS as id (id)}
+        <option value={id}>{t(STRATEGY_KEYS[id])}</option>
+      {/each}
+    </select>
+  </label>
+  {#if strategyId === "percent-offset"}
     <label class={LABEL_CLASS}>
-      {t("workbench.strategyLabel")}
-      <select class="{FIELD_CLASS} w-52" bind:value={strategyId}>
-        {#each WORKBENCH_STRATEGY_IDS as id (id)}
-          <option value={id}>{t(STRATEGY_KEYS[id])}</option>
-        {/each}
-      </select>
+      {t("workbench.strategy.percentLabel")}
+      <input
+        class={PRICING_FIELD_CLASS}
+        type="number"
+        aria-invalid={!Number.isFinite(percentOffset)}
+        bind:value={percentOffset}
+      />
     </label>
-    {#if strategyId === "percent-offset"}
-      <label class={LABEL_CLASS}>
-        {t("workbench.strategy.percentLabel")}
+  {:else if strategyId === "bounded-cheapest-average"}
+    <label class={LABEL_CLASS}>
+      {t("workbench.strategy.countLabel")}
+      <input
+        class={PRICING_FIELD_CLASS}
+        type="number"
+        min="1"
+        aria-invalid={!Number.isFinite(averageCount)}
+        bind:value={averageCount}
+      />
+    </label>
+    <label class={LABEL_CLASS}>
+      {t("workbench.strategy.thresholdLabel")}
+      <input
+        class={PRICING_FIELD_CLASS}
+        type="number"
+        min="0"
+        aria-invalid={!Number.isFinite(averageThreshold)}
+        bind:value={averageThreshold}
+      />
+    </label>
+  {:else if strategyId === "target-margin"}
+    <label class={LABEL_CLASS}>
+      {t("workbench.strategy.costLabel")}
+      <input
+        class={PRICING_FIELD_CLASS}
+        type="number"
+        min="0"
+        aria-invalid={!Number.isFinite(marginCost)}
+        bind:value={marginCost}
+      />
+    </label>
+    <label class={LABEL_CLASS}>
+      {t("workbench.strategy.marginLabel")}
+      <input
+        class={PRICING_FIELD_CLASS}
+        type="number"
+        aria-invalid={!Number.isFinite(marginPercent)}
+        bind:value={marginPercent}
+      />
+    </label>
+  {:else if isMedianStrategy(strategyId)}
+    <label class={LABEL_CLASS}>
+      {t("workbench.strategy.medianOffsetLabel")}
+      <input
+        class={PRICING_FIELD_CLASS}
+        type="number"
+        step="1"
+        data-workbench-median-offset
+        aria-invalid={!Number.isFinite(medianOffset)}
+        bind:value={medianOffset}
+      />
+    </label>
+  {/if}
+
+  <div class="ml-auto flex items-center gap-2">
+    <button
+      type="button"
+      class="btn-secondary btn-sm"
+      data-workbench-pricing-advanced
+      aria-expanded={advanced}
+      aria-controls="{hintId}-guards"
+      onclick={() => (advanced = !advanced)}
+    >
+      <span aria-hidden="true">{advanced ? "▾" : "▸"}</span>
+      {t("settings.categoryAdvanced")} ·
+      <span data-workbench-guards-status>
+        {t(guardsDefault ? "workbench.damping.statusDefault" : "workbench.damping.statusChanged")}
+      </span>
+    </button>
+    {#if !guardsDefault}
+      <button
+        type="button"
+        class="btn-secondary btn-sm"
+        data-workbench-guards-reset
+        onclick={resetGuards}
+      >
+        {t("workbench.damping.reset")}
+      </button>
+    {/if}
+  </div>
+
+  <fieldset id="{hintId}-guards" hidden={!advanced} class="min-w-0 basis-full">
+    <legend class="mb-2 text-sm font-medium text-text-secondary">
+      {t("workbench.damping.title")}
+    </legend>
+    <div class="flex flex-wrap items-center gap-3">
+      <label class={LABEL_CLASS} title={t("workbench.damping.minBelowHint")}>
+        {t("workbench.damping.minBelow")}
+        <span hidden id="{hintId}-minBelow">{t("workbench.damping.minBelowHint")}</span>
         <input
+          aria-describedby="{hintId}-minBelow"
           class={PRICING_FIELD_CLASS}
           type="number"
-          aria-invalid={!Number.isFinite(percentOffset)}
-          bind:value={percentOffset}
+          min="0"
+          aria-invalid={!Number.isFinite(dampMinBelow)}
+          bind:value={dampMinBelow}
         />
       </label>
-    {:else if strategyId === "bounded-cheapest-average"}
-      <label class={LABEL_CLASS}>
-        {t("workbench.strategy.countLabel")}
+      <label class={LABEL_CLASS} title={t("workbench.damping.maxDropPercentHint")}>
+        {t("workbench.damping.maxDropPercent")}
+        <span hidden id="{hintId}-maxDropPercent">{t("workbench.damping.maxDropPercentHint")}</span>
         <input
+          aria-describedby="{hintId}-maxDropPercent"
           class={PRICING_FIELD_CLASS}
           type="number"
           min="1"
-          aria-invalid={!Number.isFinite(averageCount)}
-          bind:value={averageCount}
+          aria-invalid={!Number.isFinite(dampMaxPercent)}
+          bind:value={dampMaxPercent}
         />
       </label>
-      <label class={LABEL_CLASS}>
-        {t("workbench.strategy.thresholdLabel")}
+      <label class={LABEL_CLASS} title={t("workbench.damping.maxDropPlatHint")}>
+        {t("workbench.damping.maxDropPlat")}
+        <span hidden id="{hintId}-maxDropPlat">{t("workbench.damping.maxDropPlatHint")}</span>
         <input
+          aria-describedby="{hintId}-maxDropPlat"
+          class={PRICING_FIELD_CLASS}
+          type="number"
+          min="1"
+          aria-invalid={!Number.isFinite(dampMaxPlat)}
+          bind:value={dampMaxPlat}
+        />
+      </label>
+      <label class={LABEL_CLASS} title={t("workbench.damping.outlierPercentHint")}>
+        {t("workbench.damping.outlierPercent")}
+        <span hidden id="{hintId}-outlierPercent">{t("workbench.damping.outlierPercentHint")}</span>
+        <input
+          aria-describedby="{hintId}-outlierPercent"
           class={PRICING_FIELD_CLASS}
           type="number"
           min="0"
-          aria-invalid={!Number.isFinite(averageThreshold)}
-          bind:value={averageThreshold}
+          max="99"
+          data-workbench-outlier-percent
+          aria-invalid={!Number.isFinite(outlierPercentInput)}
+          bind:value={outlierPercentInput}
         />
       </label>
-    {:else if strategyId === "target-margin"}
-      <label class={LABEL_CLASS}>
-        {t("workbench.strategy.costLabel")}
+      <label class={LABEL_CLASS} title={t("workbench.damping.salesFloorPercentHint")}>
+        {t("workbench.damping.salesFloorPercent")}
+        <span hidden id="{hintId}-salesFloorPercent"
+          >{t("workbench.damping.salesFloorPercentHint")}</span
+        >
         <input
+          aria-describedby="{hintId}-salesFloorPercent"
           class={PRICING_FIELD_CLASS}
           type="number"
           min="0"
-          aria-invalid={!Number.isFinite(marginCost)}
-          bind:value={marginCost}
+          max="100"
+          data-workbench-sales-floor-percent
+          aria-invalid={!Number.isFinite(salesFloorPercentInput)}
+          bind:value={salesFloorPercentInput}
         />
       </label>
-      <label class={LABEL_CLASS}>
-        {t("workbench.strategy.marginLabel")}
-        <input
-          class={PRICING_FIELD_CLASS}
-          type="number"
-          aria-invalid={!Number.isFinite(marginPercent)}
-          bind:value={marginPercent}
-        />
-      </label>
-    {:else if isMedianStrategy(strategyId)}
-      <label class={LABEL_CLASS}>
-        {t("workbench.strategy.medianOffsetLabel")}
-        <input
-          class={PRICING_FIELD_CLASS}
-          type="number"
-          step="1"
-          data-workbench-median-offset
-          aria-invalid={!Number.isFinite(medianOffset)}
-          bind:value={medianOffset}
-        />
-      </label>
-    {/if}
-  </fieldset>
-
-  <fieldset
-    class="flex flex-wrap content-start items-end gap-3 rounded-[var(--radius-md)] border border-border p-3"
-  >
-    <legend class="px-1 font-display text-xs uppercase tracking-[0.06em] text-text-secondary">
-      {t("workbench.damping.title")}
-    </legend>
-    <label class={LABEL_CLASS}>
-      {t("workbench.damping.minBelow")}
-      <input
-        class={PRICING_FIELD_CLASS}
-        type="number"
-        min="0"
-        aria-invalid={!Number.isFinite(dampMinBelow)}
-        bind:value={dampMinBelow}
-      />
-    </label>
-    <label class={LABEL_CLASS}>
-      {t("workbench.damping.maxDropPercent")}
-      <input
-        class={PRICING_FIELD_CLASS}
-        type="number"
-        min="1"
-        aria-invalid={!Number.isFinite(dampMaxPercent)}
-        bind:value={dampMaxPercent}
-      />
-    </label>
-    <label class={LABEL_CLASS}>
-      {t("workbench.damping.maxDropPlat")}
-      <input
-        class={PRICING_FIELD_CLASS}
-        type="number"
-        min="1"
-        aria-invalid={!Number.isFinite(dampMaxPlat)}
-        bind:value={dampMaxPlat}
-      />
-    </label>
-    <label class={LABEL_CLASS} title={t("workbench.damping.outlierPercentHint")}>
-      {t("workbench.damping.outlierPercent")}
-      <input
-        class={PRICING_FIELD_CLASS}
-        type="number"
-        min="0"
-        max="99"
-        data-workbench-outlier-percent
-        aria-invalid={!Number.isFinite(outlierPercentInput)}
-        bind:value={outlierPercentInput}
-      />
-    </label>
-    <label class={LABEL_CLASS} title={t("workbench.damping.salesFloorPercentHint")}>
-      {t("workbench.damping.salesFloorPercent")}
-      <input
-        class={PRICING_FIELD_CLASS}
-        type="number"
-        min="0"
-        max="100"
-        data-workbench-sales-floor-percent
-        aria-invalid={!Number.isFinite(salesFloorPercentInput)}
-        bind:value={salesFloorPercentInput}
-      />
-    </label>
+    </div>
   </fieldset>
 </div>
