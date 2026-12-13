@@ -61,6 +61,12 @@ test.describe("Bulk sell filters", () => {
     await expect(page.locator("[data-workbench-select-all]")).toBeVisible();
     await expect(page.locator("[data-workbench-select-none]")).toBeVisible();
     await expect(page.locator("[data-workbench-select-invert]")).toBeVisible();
+    const footer = page.locator("[data-workbench-footer]");
+    await expect(footer.locator("[data-workbench-totals]")).toHaveText("Nothing selected to list");
+    const reason = footer.locator('[data-workbench-blocked-reason="signed-out"]');
+    await expect(reason).toContainText("Sign in to warframe.market to list");
+    await expect(reason.locator('button[data-workbench-blocked-action="signin"]')).toBeVisible();
+    await expect(page.locator("[data-workbench-preview-btn]")).toHaveCount(0);
 
     // The bar renders whether or not the queue found a sellable row, so the
     // labels are asserted as translated text rather than as raw message keys.

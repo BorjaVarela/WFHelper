@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 
 import { test, expect, type Page } from "@playwright/test";
@@ -18,6 +19,66 @@ function inventory(): unknown {
   return { Suits: [], MiscItems: [{ ItemType: RECEIVER, ItemCount: 3 }] };
 }
 
+async function launchPriceGuards(env: Record<string, string> = {}) {
+  const pricePath = "/v1/prices/bronco_prime_receiver";
+  let price: string;
+  return launchElectronTestHarness("wfh-bulk-sell-guards-", {
+    env,
+    entryPoint: path.resolve("e2e/scenarios/bulk-sell-guards.cjs"),
+    inventory: inventory(),
+    onApp: async (app) => {
+      price = await evaluateInMain(
+        app,
+        async (_, pathname) => {
+          const response = await fetch(`https://bulk-sell.invalid${pathname}`);
+          return response.text();
+        },
+        pricePath,
+      );
+    },
+    onPage: async (page) => {
+      // The renderer uses the backend origin compiled into the build.
+      await page.addInitScript(
+        ({ pricePath, price }) => {
+          window.fetch = async (input) => {
+            const url = new URL(input instanceof Request ? input.url : input, location.href);
+            return url.pathname === pricePath && !url.search
+              ? new Response(price, { headers: { "Content-Type": "application/json" } })
+              : Response.json({ error: "Fixture price unavailable" }, { status: 503 });
+          };
+        },
+        { pricePath, price },
+      );
+    },
+  });
+}
+
+async function loadMarket(page: Page) {
+  await openView(page, "inventory");
+  await page.locator('[data-tour-tab="all_parts"]').click();
+  await expect(page.locator(`[data-inventory-card="${RECEIVER}"]`)).toBeVisible({
+    timeout: 30_000,
+  });
+  await page.locator("[data-inventory-select-toggle]").click();
+  await expect(page.locator("[data-inventory-select-all]")).toBeEnabled();
+  await page.locator("[data-inventory-select-all]").click();
+  await page.locator("[data-bulk-sell-open]").click();
+  const row = page.locator("[data-workbench-row]");
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await page.locator("[data-workbench-select-all]").click();
+  await page.locator("[data-workbench-load-market]").click();
+  return row;
+}
+
+async function openPricedQueue(page: Page) {
+  const row = await loadMarket(page);
+
+  await expect(row.getByText(/^59p \(\d+%\)/)).toBeVisible({ timeout: 30_000 });
+  await expect(row.getByText("48h avg sale 150p", { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+}
+
 test.describe("Bulk sell price guards", () => {
   test.setTimeout(180_000);
 
@@ -25,54 +86,9 @@ test.describe("Bulk sell price guards", () => {
   let page: Page;
 
   test.beforeAll(async () => {
-    const pricePath = "/v1/prices/bronco_prime_receiver";
-    let price: string;
-    harness = await launchElectronTestHarness("wfh-bulk-sell-guards-", {
-      entryPoint: path.resolve("e2e/scenarios/bulk-sell-guards.cjs"),
-      inventory: inventory(),
-      onApp: async (app) => {
-        price = await evaluateInMain(
-          app,
-          async (_, pathname) => {
-            const response = await fetch(`https://bulk-sell.invalid${pathname}`);
-            return response.text();
-          },
-          pricePath,
-        );
-      },
-      onPage: async (page) => {
-        // The renderer uses the backend origin compiled into the build.
-        await page.addInitScript(
-          ({ pricePath, price }) => {
-            window.fetch = async (input) => {
-              const url = new URL(input instanceof Request ? input.url : input, location.href);
-              return url.pathname === pricePath && !url.search
-                ? new Response(price, { headers: { "Content-Type": "application/json" } })
-                : Response.json({ error: "Fixture price unavailable" }, { status: 503 });
-            };
-          },
-          { pricePath, price },
-        );
-      },
-    });
+    harness = await launchPriceGuards();
     page = harness.page;
-    await openView(page, "inventory");
-    await page.locator('[data-tour-tab="all_parts"]').click();
-    await expect(page.locator(`[data-inventory-card="${RECEIVER}"]`)).toBeVisible({
-      timeout: 30_000,
-    });
-    await page.locator("[data-inventory-select-toggle]").click();
-    await expect(page.locator("[data-inventory-select-all]")).toBeEnabled();
-    await page.locator("[data-inventory-select-all]").click();
-    await page.locator("[data-bulk-sell-open]").click();
-    const row = page.locator("[data-workbench-row]");
-    await expect(row).toBeVisible({ timeout: 30_000 });
-    await page.locator("[data-workbench-select-all]").click();
-    await page.locator("[data-workbench-load-market]").click();
-    await expect(row.getByText(/^59p \(\d+%\)/)).toBeVisible({ timeout: 30_000 });
-    await expect(row.getByText("48h avg sale 150p", { exact: true })).toBeVisible({
-      timeout: 30_000,
-    });
+    await openPricedQueue(page);
   });
 
   test.afterAll(async () => {
@@ -93,8 +109,13 @@ test.describe("Bulk sell price guards", () => {
     await expect(row.getByText("far below recent sales")).toBeVisible();
     const footer = page.locator("[data-workbench-footer]");
     await expect(footer.locator("[data-workbench-held]")).toBeVisible();
-    await expect(footer.getByText("0 listings, 0 items, 0p total", { exact: true })).toBeVisible();
+    await expect(footer.locator("[data-workbench-totals]")).toHaveText("Nothing selected to list");
     await expectSignInRequired();
+    const reason = footer.locator('[data-workbench-blocked-reason="signed-out"]');
+    await expect(reason).toContainText("Sign in to warframe.market to list");
+    await expect(reason.locator('button[data-workbench-blocked-action="signin"]')).toBeVisible();
+    await expect(page.locator("[data-workbench-preview-btn]")).toHaveCount(0);
+    await footer.screenshot({ path: test.info().outputPath("bulk-sell-signed-out-footer.png") });
     await row.scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath("bulk-sell-held-row.png") });
   });
@@ -104,7 +125,7 @@ test.describe("Bulk sell price guards", () => {
     await page.locator("[data-workbench-confirm-sales]").check();
     const footer = page.locator("[data-workbench-footer]");
     await expect(footer.locator("[data-workbench-held]")).toHaveCount(0);
-    await expect(footer.getByText("1 listings, 1 items, 59p total", { exact: true })).toBeVisible();
+    await expect(footer.locator("[data-workbench-totals]")).toHaveText("1 new · 1 item · 59p");
     await expectSignInRequired();
     await page.screenshot({ path: test.info().outputPath("bulk-sell-confirmed-row.png") });
   });
@@ -122,14 +143,75 @@ test.describe("Bulk sell price guards", () => {
 
     await floor.fill("0");
     await expect(held).toHaveCount(0);
-    await expect(page.locator("[data-workbench-footer]")).toContainText(
-      "1 listings, 1 items, 59p total",
-    );
+    await expect(page.locator("[data-workbench-totals]")).toHaveText("1 new · 1 item · 59p");
     await outlier.fill("0");
     await page.locator("[data-workbench-apply-strategy]").click();
     const row = page.locator("[data-workbench-row]");
     await expect(row.getByText(/^1p \(\d+%\)/)).toBeVisible();
     await expect(row.getByText("ignored 1 listing at 1p")).toHaveCount(0);
+  });
+});
+
+test.describe("Bulk sell with a signed-in seller", () => {
+  test.setTimeout(180_000);
+  let harness: ElectronTestHarness | undefined;
+
+  test.afterAll(async () => {
+    await closeElectronTestHarness(harness);
+  });
+
+  test("skips an unchanged listing, counts a price update and blocks an empty selection", async () => {
+    const fixturePath = test.info().outputPath("wfm-orders.json");
+    const order = {
+      id: "222222222222222222222222",
+      orderType: "sell",
+      platinum: 59,
+      quantity: 1,
+      visible: true,
+      modRank: null,
+      itemId: "111111111111111111111111",
+      itemName: "Bronco Prime Receiver",
+      itemUrlName: "bronco_prime_receiver",
+      itemThumb: null,
+    };
+    fs.writeFileSync(fixturePath, JSON.stringify({ sell: [order], buy: [] }));
+    harness = await launchPriceGuards({ WFHELPER_WFM_FIXTURES: fixturePath });
+    const { page } = harness;
+    await openPricedQueue(page);
+    const row = page.locator("[data-workbench-row]");
+    const footer = page.locator("[data-workbench-footer]");
+    const execute = footer.locator("[data-workbench-execute]");
+    const reason = footer.locator('[data-workbench-blocked-reason="nothing-to-list"]');
+
+    async function capture(state: string) {
+      await row.scrollIntoViewIfNeeded();
+      await page.screenshot({
+        fullPage: true,
+        path: test.info().outputPath(`bulk-sell-${state}.png`),
+      });
+      await footer.screenshot({ path: test.info().outputPath(`bulk-sell-${state}-footer.png`) });
+    }
+
+    await row.locator("[data-workbench-confirm-sales]").check();
+    await expect(row.locator("[data-workbench-row-unchanged]")).toHaveText("Listed, no change");
+    await expect(execute).toBeDisabled();
+    await expect(reason).toContainText("already listed at this price");
+    await expect(page.locator("[data-workbench-preview-btn]")).toHaveCount(0);
+    await capture("unchanged");
+
+    const price = row.locator("[data-workbench-price]");
+    await price.fill("61");
+    await price.blur();
+    await expect(row.locator("[data-workbench-row-change]")).toHaveText("59p → 61p");
+    await expect(footer.locator("[data-workbench-totals]")).toHaveText("1 update · 1 item · 61p");
+    await expect(execute).toHaveText("List 1");
+    await expect(execute).toBeEnabled();
+    await capture("update");
+
+    await page.locator("[data-workbench-select-none]").click();
+    await expect(reason).toHaveText("Tick the items you want to list");
+    await expect(execute).toBeDisabled();
+    await capture("unticked");
   });
 });
 
@@ -154,19 +236,7 @@ test.describe("Bulk sell with unavailable recent sales", () => {
       },
     });
     const { page } = harness;
-    await openView(page, "inventory");
-    await page.locator('[data-tour-tab="all_parts"]').click();
-    await expect(page.locator(`[data-inventory-card="${RECEIVER}"]`)).toBeVisible({
-      timeout: 30_000,
-    });
-    await page.locator("[data-inventory-select-toggle]").click();
-    await expect(page.locator("[data-inventory-select-all]")).toBeEnabled();
-    await page.locator("[data-inventory-select-all]").click();
-    await page.locator("[data-bulk-sell-open]").click();
-    const row = page.locator("[data-workbench-row]");
-    await expect(row).toBeVisible({ timeout: 30_000 });
-    await page.locator("[data-workbench-select-all]").click();
-    await page.locator("[data-workbench-load-market]").click();
+    const row = await loadMarket(page);
 
     await expect(
       row.getByText("48h sales unavailable, floor not checked", { exact: true }),
@@ -176,10 +246,10 @@ test.describe("Bulk sell with unavailable recent sales", () => {
     await expect(row.getByText("far below recent sales")).toHaveCount(0);
     const footer = page.locator("[data-workbench-footer]");
     await expect(
-      footer.getByText("1 rows not checked against recent sales", { exact: true }),
+      footer.getByText("1 item not checked against recent sales", { exact: true }),
     ).toBeVisible();
     await expect(footer.locator("[data-workbench-held]")).toHaveCount(0);
-    await expect(footer.getByText("1 listings, 1 items, 59p total", { exact: true })).toBeVisible();
+    await expect(footer.locator("[data-workbench-totals]")).toHaveText("1 new · 1 item · 59p");
     await row.scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath("bulk-sell-unchecked-row.png") });
   });
