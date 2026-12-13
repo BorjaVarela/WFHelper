@@ -67,12 +67,17 @@ test.describe("Bulk sell price guards", () => {
     await page.locator("[data-bulk-sell-open]").click();
     const row = page.locator("[data-workbench-row]");
     await expect(row).toBeVisible({ timeout: 30_000 });
-    await page.locator("[data-workbench-select-all]").click();
-    await page.locator("[data-workbench-load-market]").click();
     await expect(row.getByText(/^59p \(\d+%\)/)).toBeVisible({ timeout: 30_000 });
     await expect(row.getByText("48h avg sale 150p", { exact: true })).toBeVisible({
       timeout: 30_000,
     });
+    await expect(page.locator("[data-workbench-load-market]")).toHaveCount(0);
+    await expect(page.locator("[data-workbench-apply-strategy]")).toHaveCount(0);
+    await expect(page.locator("[data-workbench-price-progress]")).toHaveAttribute(
+      "data-workbench-price-progress",
+      "1/1",
+    );
+    await page.screenshot({ path: test.info().outputPath("bulk-sell-auto-priced.png") });
   });
 
   test.afterAll(async () => {
@@ -126,10 +131,10 @@ test.describe("Bulk sell price guards", () => {
       "1 listings, 1 items, 59p total",
     );
     await outlier.fill("0");
-    await page.locator("[data-workbench-apply-strategy]").click();
     const row = page.locator("[data-workbench-row]");
     await expect(row.getByText(/^1p \(\d+%\)/)).toBeVisible();
     await expect(row.getByText("ignored 1 listing at 1p")).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath("bulk-sell-live-guard.png") });
   });
 });
 
@@ -165,8 +170,6 @@ test.describe("Bulk sell with unavailable recent sales", () => {
     await page.locator("[data-bulk-sell-open]").click();
     const row = page.locator("[data-workbench-row]");
     await expect(row).toBeVisible({ timeout: 30_000 });
-    await page.locator("[data-workbench-select-all]").click();
-    await page.locator("[data-workbench-load-market]").click();
 
     await expect(
       row.getByText("48h sales unavailable, floor not checked", { exact: true }),

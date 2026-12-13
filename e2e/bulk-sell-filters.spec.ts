@@ -8,6 +8,7 @@ import {
   openView,
   type ElectronTestHarness,
 } from "./electronTestHarness";
+import { stubWfmPublicGet } from "./wfmPublicStub";
 
 // Akbronco Prime reserves two built Bronco Primes, so three receivers leave one
 // the queue is allowed to offer.
@@ -37,6 +38,7 @@ test.describe("Bulk sell filters", () => {
         });
       },
     });
+    await stubWfmPublicGet(harness.app, { ordersOffline: true });
     page = harness.page;
     await openView(page, "inventory");
     await page.locator('[data-tour-tab="all_parts"]').click();
@@ -74,6 +76,18 @@ test.describe("Bulk sell filters", () => {
     expect(await min.getAttribute("placeholder")).not.toContain("workbench.");
 
     await page.screenshot({ path: test.info().outputPath("bulk-sell-toolbar.png") });
+  });
+
+  test("offers to load missing prices after the automatic load fails", async () => {
+    const loadMarket = page.locator("[data-workbench-load-market]");
+    await expect(loadMarket).toBeVisible({ timeout: 30_000 });
+    await expect(loadMarket).toHaveText("Load missing prices (1)");
+    await expect(page.locator("[data-workbench-price-progress]")).toHaveAttribute(
+      "data-workbench-price-progress",
+      "1/1",
+    );
+    await expect(page.locator("[data-workbench-apply-strategy]")).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath("bulk-sell-load-missing.png") });
   });
 
   test("a plat bound hides the rows whose price is not loaded yet", async () => {
