@@ -2,7 +2,8 @@
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
 
-  import WorkbenchQueueRow from "./WorkbenchQueueRow.svelte";
+  import WorkbenchQueueFilters from "./WorkbenchQueueFilters.svelte";
+  import WorkbenchQueueTable from "./WorkbenchQueueTable.svelte";
   import WorkbenchReview from "./WorkbenchReview.svelte";
   import ModalShell from "../ModalShell.svelte";
   import { parsedItems, wfmItems } from "../../stores/data.js";
@@ -73,6 +74,11 @@
     type WorkbenchQueueRow as QueueRow,
   } from "../../lib/tradeWorkbench/queueModel.js";
   import {
+    activeRunRows,
+    attentionSnapshot,
+    rowNeedsAttention,
+  } from "../../lib/tradeWorkbench/queueTable.js";
+  import {
     markQueueMarketFetched,
     readCachedQueuePricingSettings,
     readCachedQueueRows,
@@ -137,9 +143,6 @@
   // Rows named one by one in the confirm dialog; main truncates the message.
   const CONFIRM_ROW_PREVIEW = 8;
 
-  // Display only. Bulk ticks cover every filtered row, not this slice.
-  const QUEUE_DISPLAY_CAP = 100;
-
   const FIELD_CLASS =
     "rounded-[var(--radius-md)] border border-[color:var(--ui-control-border)] " +
     "bg-[var(--ui-control-bg)] px-2 py-1.5 text-sm text-text-primary outline-none " +
@@ -154,6 +157,8 @@
   let filter = $state("");
   let minPlat = $state<number | null>(null);
   let maxPlat = $state<number | null>(null);
+  let attentionOnly = $state(false);
+  let attentionIds = $state<ReadonlySet<string>>(new Set());
   let listedFilter = $state<QueueListedFilter>("all");
   let myOrders = $state<WfmOrder[]>([]);
   /** False until a fetch of our own orders succeeded; every row would otherwise
@@ -256,9 +261,34 @@
     plat: { min: numOrUndef(minPlat) ?? null, max: numOrUndef(maxPlat) ?? null },
     listed: listedFilter,
   });
-  const filteredRows = $derived(filterQueueRows(rows, queueFilter));
-  const visibleRows = $derived(filteredRows.slice(0, QUEUE_DISPLAY_CAP));
-  const noPriceHidden = $derived(unpricedHiddenCount(rows, queueFilter));
+  const attentionRows = $derived.by(() => {
+    const context = { salesFloorPercent, ordersReady, checkingPriceIds };
+    return rows.filter((row) => rowNeedsAttention(row, context));
+  });
+  function refreshAttentionSnapshot(): void {
+    attentionIds = attentionSnapshot(rows, { salesFloorPercent, ordersReady, checkingPriceIds });
+  }
+
+  function setAttentionOnly(enabled: boolean): void {
+    if (enabled && !attentionOnly) refreshAttentionSnapshot();
+    attentionOnly = enabled;
+  }
+
+  const pricingSettled = $derived(queueBuilt && !pricingPending);
+  $effect.pre(() => {
+    if (pricingSettled) {
+      untrack(() => {
+        if (attentionOnly) refreshAttentionSnapshot();
+      });
+    }
+  });
+
+  const filterSource = $derived(
+    attentionOnly ? rows.filter((row) => attentionIds.has(row.rowId)) : rows,
+  );
+  const filteredRows = $derived(filterQueueRows(filterSource, queueFilter));
+  let queueTable: ReturnType<typeof WorkbenchQueueTable>;
+  const noPriceHidden = $derived(unpricedHiddenCount(filterSource, queueFilter));
   const selectedCount = $derived(rows.filter((row) => row.selected).length);
   const remainingMarketCount = $derived(rowsNeedingMarketData(rows).length);
 
@@ -669,9 +699,8 @@
   );
 
   const separator = $derived($locale === "zh" ? "，" : ", ");
-  const queueSummary = $derived.by(() => {
+  function queueSummary(shown: number): string {
     const total = rows.length;
-    const shown = visibleRows.length;
     const summary = t(total === 1 ? "workbench.queueSummaryOne" : "workbench.queueSummaryOther", {
       total,
       selected: selectedCount,
@@ -679,7 +708,7 @@
     return shown < total
       ? summary + separator + t("workbench.queueSummaryShown", { shown })
       : summary;
-  });
+  }
 
   const nothingToList = $derived.by(() => {
     if (reason?.kind !== "nothing-to-list") return "";
@@ -736,11 +765,15 @@
 
   async function showItem(row: QueueRow | undefined): Promise<void> {
     if (!row) return;
-    // A filter or the display cap can hide the first blocked item.
-    if (!visibleRows.includes(row)) {
-      filter = row.itemName;
-      minPlat = maxPlat = null;
-      listedFilter = "all";
+    if (!queueTable.isVisible(row.rowId)) {
+      if (!filteredRows.some((match) => match.rowId === row.rowId)) {
+        filter = row.itemName;
+        minPlat = maxPlat = null;
+        listedFilter = "all";
+        attentionOnly = false;
+        await tick();
+      }
+      queueTable.reveal(row.rowId);
       await tick();
     }
     document
@@ -1058,78 +1091,21 @@
         />
       {/if}
 
-      <div class="flex flex-wrap items-center gap-3">
-        <input
-          class="{FIELD_CLASS} w-56"
-          placeholder={t("workbench.filterPlaceholder")}
-          aria-label={t("workbench.filterPlaceholder")}
-          data-workbench-filter
-          bind:value={filter}
-        />
-        <input
-          class="{FIELD_CLASS} w-24 text-right"
-          type="number"
-          min="0"
-          placeholder={t("workbench.filter.minPlat")}
-          aria-label={t("workbench.filter.minPlat")}
-          data-workbench-min-plat
-          bind:value={minPlat}
-        />
-        <input
-          class="{FIELD_CLASS} w-24 text-right"
-          type="number"
-          min="0"
-          placeholder={t("workbench.filter.maxPlat")}
-          aria-label={t("workbench.filter.maxPlat")}
-          data-workbench-max-plat
-          bind:value={maxPlat}
-        />
-        <select
-          class="{FIELD_CLASS} w-44"
-          aria-label={t("workbench.filter.listedLabel")}
-          data-workbench-listed
-          bind:value={listedFilter}
-        >
-          <option value="all">{t("workbench.filter.listedAll")}</option>
-          <option value="unlisted">{t("workbench.filter.listedUnlisted")}</option>
-          <option value="listed">{t("workbench.filter.listedListed")}</option>
-        </select>
-        {#if noPriceHidden > 0}
-          <span class="text-xs text-warning" data-workbench-no-price-hidden={noPriceHidden}>
-            {t("workbench.filter.noPriceHidden", { count: noPriceHidden })}
-          </span>
-        {/if}
-      </div>
-
-      <div class="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          class="btn-secondary btn-sm"
-          disabled={filteredRows.length === 0}
-          data-workbench-select-all
-          onclick={() => selectFiltered(() => true)}
-        >
-          {t("common.selectMatching", { count: filteredRows.length })}
-        </button>
-        <button
-          type="button"
-          class="btn-secondary btn-sm"
-          disabled={selectedCount === 0}
-          data-workbench-select-none
-          onclick={clearSelection}
-        >
-          {t("common.selectNoneCount", { count: selectedCount })}
-        </button>
-        <button
-          type="button"
-          class="btn-secondary btn-sm"
-          disabled={filteredRows.length === 0}
-          data-workbench-select-invert
-          onclick={() => selectFiltered((row) => !row.selected)}
-        >
-          {t("common.selectInvert", { count: filteredRows.length })}
-        </button>
-      </div>
+      <WorkbenchQueueFilters
+        bind:filter
+        bind:minPlat
+        bind:maxPlat
+        bind:listedFilter
+        bind:attentionOnly={() => attentionOnly, setAttentionOnly}
+        attentionCount={attentionRows.length}
+        {FIELD_CLASS}
+        {t}
+        {noPriceHidden}
+        matchingCount={filteredRows.length}
+        {selectedCount}
+        {selectFiltered}
+        {clearSelection}
+      />
 
       <div class="flex flex-wrap items-center gap-3">
         {#if !marketBusy && remainingMarketCount > 0}
@@ -1312,39 +1288,30 @@
         </fieldset>
       </div>
 
-      {#if rows.length === 0}
-        <p class="py-6 text-center text-sm text-text-muted" data-workbench-empty>
-          {t("workbench.queueEmpty")}
-        </p>
-      {:else}
-        <div class="text-xs text-text-muted">
-          {queueSummary}
-        </div>
-        <div class="grid gap-1" data-workbench-queue>
-          {#each visibleRows as row (row.rowId)}
-            <WorkbenchQueueRow
-              {row}
-              {ordersReady}
-              canSetKeep={row.item.inventoryGroup === "full_sets"}
-              isLocked={$inventorySafety.locks.includes(rowSafetyKey(row))}
-              isSetKept={$inventorySafety.setKeep.includes(setRootOf(row.item.internalName))}
-              spareOverride={$inventorySafety.spares[rowSafetyKey(row)] ?? null}
-              {t}
-              onToggleSelect={toggleSelect}
-              onQuantity={changeQuantity}
-              onManualPrice={changeManualPrice}
-              onOverride={acknowledgeOverride}
-              {salesFloorPercent}
-              checkingPrice={checkingPriceIds.has(row.rowId)}
-              salesLoading={salesLoading(row)}
-              onconfirmsales={confirmSalesFloor}
-              onToggleLock={changeLock}
-              onToggleSetKeep={changeSetKeep}
-              onSpare={changeSpare}
-            />
-          {/each}
-        </div>
-      {/if}
+      <WorkbenchQueueTable
+        totalCount={rows.length}
+        {queueSummary}
+        bind:this={queueTable}
+        {rows}
+        {filteredRows}
+        {selectFiltered}
+        {pricingSettled}
+        runRows={activeRunRows(run)}
+        {ordersReady}
+        inventorySafety={$inventorySafety}
+        {t}
+        {toggleSelect}
+        {changeQuantity}
+        {changeManualPrice}
+        {acknowledgeOverride}
+        {salesFloorPercent}
+        {checkingPriceIds}
+        {salesLoading}
+        {confirmSalesFloor}
+        {changeLock}
+        {changeSetKeep}
+        {changeSpare}
+      />
 
       {#if rejectedRows.length > 0}
         <div

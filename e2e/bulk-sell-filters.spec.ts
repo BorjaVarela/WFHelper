@@ -88,6 +88,9 @@ test.describe("Bulk sell filters", () => {
   });
 
   test("the queue toolbar offers plat bounds, a listing filter and bulk ticks", async () => {
+    const more = page.locator("[data-workbench-more-filters]");
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+    await more.click();
     const min = page.locator("[data-workbench-min-plat]");
     await expect(min).toBeVisible({ timeout: 30_000 });
     await expect(page.locator("[data-workbench-max-plat]")).toBeVisible();
@@ -114,6 +117,7 @@ test.describe("Bulk sell filters", () => {
     expect(await min.getAttribute("placeholder")).not.toContain("workbench.");
 
     await page.screenshot({ path: test.info().outputPath("bulk-sell-toolbar.png") });
+    await more.click();
   });
 
   test("offers to load missing prices after the automatic load fails", async () => {
@@ -138,6 +142,7 @@ test.describe("Bulk sell filters", () => {
     await expect(rows.first()).toBeVisible({ timeout: 30_000 });
     const before = await rows.count();
 
+    await page.locator("[data-workbench-more-filters]").click();
     await page.locator("[data-workbench-min-plat]").fill("5");
     await expect(page.locator("[data-workbench-no-price-hidden]")).toBeVisible();
     await expect(rows).toHaveCount(0);

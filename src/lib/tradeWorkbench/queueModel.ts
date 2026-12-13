@@ -62,7 +62,7 @@ export function pricingLoadsPending(loads: {
   );
 }
 
-export type WorkbenchQueueWarning =
+type WorkbenchQueueWarning =
   | "no-listing-data"
   | "low-liquidity"
   | "no-price"

@@ -71,8 +71,10 @@ async function openQueue(page: Page) {
 async function openPricedQueue(page: Page) {
   const row = await openQueue(page);
 
-  await expect(row.getByText(/^59p \(\d+%\)/)).toBeVisible({ timeout: 30_000 });
-  await expect(row.getByText("48h avg sale 150p", { exact: true })).toBeVisible({
+  await expect(row.locator("[data-workbench-price]")).toHaveAttribute("placeholder", "59", {
+    timeout: 30_000,
+  });
+  await expect(row.getByRole("cell", { name: "150p", exact: true })).toBeVisible({
     timeout: 30_000,
   });
 }
@@ -111,7 +113,7 @@ test.describe("Bulk sell price guards", () => {
   test("ignores the 1p listing and holds the 59p suggestion below recent sales", async () => {
     const row = page.locator("[data-workbench-row]");
     await expect(row.getByText("ignored 1 listing at 1p", { exact: true })).toBeVisible();
-    await expect(row.getByText("far below recent sales")).toBeVisible();
+    await expect(row.locator('[data-workbench-row-status="held"]')).toHaveText("Held");
     const footer = page.locator("[data-workbench-footer]");
     await expect(footer.locator("[data-workbench-held]")).toBeVisible();
     await expect(footer.locator("[data-workbench-totals]")).toHaveCount(0);
@@ -153,7 +155,7 @@ test.describe("Bulk sell price guards", () => {
     await expect(page.locator("[data-workbench-totals]")).toHaveText("1 new · 1 item · 59p total");
     await outlier.fill("0");
     const row = page.locator("[data-workbench-row]");
-    await expect(row.getByText(/^1p \(\d+%\)/)).toBeVisible();
+    await expect(row.locator("[data-workbench-price]")).toHaveAttribute("placeholder", "1");
     await expect(row.getByText("ignored 1 listing at 1p")).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath("bulk-sell-live-guard.png") });
   });
@@ -222,7 +224,7 @@ test.describe("Bulk sell with a signed-in seller", () => {
     const price = row.locator("[data-workbench-price]");
     await price.fill("61");
     await price.blur();
-    await expect(row.locator("[data-workbench-row-change]")).toHaveText("listed 59p → 61p");
+    await expect(row.locator("[data-workbench-row-change]")).toHaveText("Update 59p → 61p");
     await expect(footer.locator("[data-workbench-totals]")).toHaveText(
       "1 update · 1 item · 61p total",
     );
@@ -277,8 +279,8 @@ test.describe("Bulk sell after signing in", () => {
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
     // Four undercutters clear the depth guard. The 15% cap allows a 16p drop from 110p.
-    await expect(row.getByText(/^94p \(\d+%\)/)).toBeVisible();
-    await expect(row.locator("[data-workbench-row-change]")).toHaveText("listed 110p → 94p");
+    await expect(row.locator("[data-workbench-price]")).toHaveAttribute("placeholder", "94");
+    await expect(row.locator("[data-workbench-row-change]")).toHaveText("Update 110p → 94p");
     await expect(footer.locator("[data-workbench-totals]")).toHaveText(
       "1 update · 1 item · 94p total",
     );
@@ -345,7 +347,7 @@ test.describe("Bulk sell with unavailable recent sales", () => {
     ).toBeVisible({
       timeout: 30_000,
     });
-    await expect(row.getByText("far below recent sales")).toHaveCount(0);
+    await expect(row.locator('[data-workbench-row-status="held"]')).toHaveCount(0);
     const footer = page.locator("[data-workbench-footer]");
     await expect(
       footer.getByText("1 item not checked against recent sales", { exact: true }),
