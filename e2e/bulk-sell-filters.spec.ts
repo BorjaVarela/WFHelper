@@ -62,7 +62,7 @@ test.describe("Bulk sell filters", () => {
     await expect(page.locator("[data-workbench-select-none]")).toBeVisible();
     await expect(page.locator("[data-workbench-select-invert]")).toBeVisible();
     const footer = page.locator("[data-workbench-footer]");
-    await expect(footer.locator("[data-workbench-totals]")).toHaveText("Nothing selected to list");
+    await expect(footer.locator("[data-workbench-totals]")).toHaveCount(0);
     const reason = footer.locator('[data-workbench-blocked-reason="signed-out"]');
     await expect(reason).toContainText("Sign in to warframe.market to list");
     await expect(reason.locator('button[data-workbench-blocked-action="signin"]')).toBeVisible();

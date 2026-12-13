@@ -109,7 +109,7 @@ test.describe("Bulk sell price guards", () => {
     await expect(row.getByText("far below recent sales")).toBeVisible();
     const footer = page.locator("[data-workbench-footer]");
     await expect(footer.locator("[data-workbench-held]")).toBeVisible();
-    await expect(footer.locator("[data-workbench-totals]")).toHaveText("Nothing selected to list");
+    await expect(footer.locator("[data-workbench-totals]")).toHaveCount(0);
     await expectSignInRequired();
     const reason = footer.locator('[data-workbench-blocked-reason="signed-out"]');
     await expect(reason).toContainText("Sign in to warframe.market to list");
@@ -196,13 +196,14 @@ test.describe("Bulk sell with a signed-in seller", () => {
     await expect(row.locator("[data-workbench-row-unchanged]")).toHaveText("Listed, no change");
     await expect(execute).toBeDisabled();
     await expect(reason).toContainText("already listed at this price");
+    await expect(footer.locator("[data-workbench-totals]")).toHaveCount(0);
     await expect(page.locator("[data-workbench-preview-btn]")).toHaveCount(0);
     await capture("unchanged");
 
     const price = row.locator("[data-workbench-price]");
     await price.fill("61");
     await price.blur();
-    await expect(row.locator("[data-workbench-row-change]")).toHaveText("59p → 61p");
+    await expect(row.locator("[data-workbench-row-change]")).toHaveText("listed 59p → 61p");
     await expect(footer.locator("[data-workbench-totals]")).toHaveText("1 update · 1 item · 61p");
     await expect(execute).toHaveText("List 1");
     await expect(execute).toBeEnabled();
@@ -211,6 +212,7 @@ test.describe("Bulk sell with a signed-in seller", () => {
     await page.locator("[data-workbench-select-none]").click();
     await expect(reason).toHaveText("Tick the items you want to list");
     await expect(execute).toBeDisabled();
+    await expect(footer.locator("[data-workbench-totals]")).toHaveCount(0);
     await capture("unticked");
   });
 });

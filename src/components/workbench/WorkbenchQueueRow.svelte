@@ -78,16 +78,21 @@
   const listedChange = $derived.by(() => {
     const order = row.existingOrder;
     if (!order) return "";
-    const changes = [];
-    if (order.quantity !== row.quantity) {
-      changes.push(
+    const priceChanged = price != null && order.platinum !== price;
+    const quantityChanged = order.quantity !== row.quantity;
+    if (!priceChanged && !quantityChanged) return "";
+
+    const parts = [
+      priceChanged
+        ? t("workbench.row.listedPriceChange", { from: order.platinum, to: price })
+        : t("workbench.row.listed", { price: order.platinum }),
+    ];
+    if (quantityChanged) {
+      parts.push(
         t("workbench.row.listedQuantityChange", { from: order.quantity, to: row.quantity }),
       );
     }
-    if (price != null && order.platinum !== price) {
-      changes.push(t("workbench.row.listedPriceChange", { from: order.platinum, to: price }));
-    }
-    return changes.join(" · ");
+    return parts.join(" · ");
   });
   const median = $derived(row.salesMedian48h == null ? null : Math.round(row.salesMedian48h));
   const ignored = $derived(row.suggestion && ignoredListingsLabel(row.suggestion.inputs, t));
@@ -135,11 +140,10 @@
       <span class="ml-2 text-xs opacity-70">
         {#if rowListedUnchanged(row, ordersReady)}
           <span data-workbench-row-unchanged>{t("workbench.row.listedUnchanged")}</span>
+        {:else if listedChange}
+          <span data-workbench-row-change>{listedChange}</span>
         {:else}
           {t("workbench.row.listed", { price: row.existingOrder.platinum })}
-          {#if listedChange}
-            · <span data-workbench-row-change>{listedChange}</span>
-          {/if}
         {/if}
       </span>
     {/if}

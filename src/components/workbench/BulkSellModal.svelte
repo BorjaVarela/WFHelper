@@ -1245,15 +1245,17 @@
       class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-4 py-3 text-sm"
       data-workbench-footer
     >
-      <span class="text-text-secondary" data-workbench-totals>
-        {totals.batchRows ? batchParts.join(" · ") : t("workbench.totals.empty")}
-        {#if totals.unchangedRows}
-          · {t("workbench.totals.unchanged", { count: totals.unchangedRows })}
-        {/if}
-        {#if remaining}
-          · {remainingLabel}
-        {/if}
-      </span>
+      {#if totals.batchRows > 0}
+        <span class="text-text-secondary" data-workbench-totals>
+          {batchParts.join(" · ")}
+          {#if totals.unchangedRows}
+            · {t("workbench.totals.unchanged", { count: totals.unchangedRows })}
+          {/if}
+          {#if remaining}
+            · {remainingLabel}
+          {/if}
+        </span>
+      {/if}
       {#if heldCount > 0}
         <span class="text-warning" data-workbench-held>{heldLabel}</span>
       {/if}
