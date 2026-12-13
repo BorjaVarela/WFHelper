@@ -82,14 +82,13 @@
     writeCachedQueueRows,
   } from "../../lib/tradeWorkbench/queueCache.js";
   import { STRATEGY_KEYS } from "../../lib/tradeWorkbench/strategyLabels.js";
+  import { summarizeRun, untickPlacedRows } from "../../lib/tradeWorkbench/runResults.js";
   import { setWorkbenchState, workbenchState } from "../../lib/tradeWorkbench/workbenchState.js";
   import {
     type WorkbenchPlanValidation,
     type WorkbenchReviewClassification,
     type WorkbenchReviewReport,
-    type WorkbenchRowProgress,
     type WorkbenchState,
-    type WorkbenchStopReason,
   } from "../../../config/shared/tradeWorkbenchTypes.js";
   import type { WfmOrder } from "../../types/market.js";
 
@@ -105,35 +104,6 @@
     empty: "workbench.planError.empty",
     "too-many-rows": "workbench.planError.too-many-rows",
     "duplicate-row-ids": "workbench.planError.duplicate-row-ids",
-  };
-
-  const ROW_ERROR_KEYS: Record<
-    NonNullable<WorkbenchPlanValidation["rows"][number]["reason"]>,
-    MessageKey
-  > = {
-    "missing-safety": "workbench.rowError.missing-safety",
-    "over-safe": "workbench.rowError.over-safe",
-    "over-total": "workbench.rowError.over-total",
-    "bad-quantity": "workbench.rowError.bad-quantity",
-    "bad-price": "workbench.rowError.bad-price",
-    "missing-order-id": "workbench.rowError.missing-order-id",
-  };
-
-  const STOP_REASON_KEYS: Record<WorkbenchStopReason, MessageKey> = {
-    completed: "workbench.stopReason.completed",
-    cancelled: "workbench.stopReason.cancelled",
-    "order-limit": "workbench.stopReason.order-limit",
-    auth: "workbench.stopReason.auth",
-    error: "workbench.stopReason.error",
-  };
-
-  const ROW_STATUS_KEYS: Record<WorkbenchRowProgress["status"], MessageKey> = {
-    pending: "workbench.rowStatus.pending",
-    "in-flight": "workbench.rowStatus.in-flight",
-    done: "workbench.rowStatus.done",
-    failed: "workbench.rowStatus.failed",
-    cancelled: "workbench.rowStatus.cancelled",
-    blocked: "workbench.rowStatus.blocked",
   };
 
   // Display only. Bulk ticks cover every filtered row, not this slice.
@@ -276,7 +246,7 @@
       .filter((row) => !row.ok)
       .map((row) => ({
         ...row,
-        name: rows.find((queued) => queued.rowId === row.rowId)?.itemName ?? row.rowId,
+        name: rows.find((queued) => queued.rowId === row.rowId)?.itemName ?? t("common.item"),
       })),
   );
   const unpricedCount = $derived(unpricedSelectedRows(rows).length);
@@ -833,6 +803,10 @@
       const { plan, snapshot } = listingReviewSendArgs(listingReview, rows, safetyCtx, Date.now());
       const result = await tradeInvoke("workbenchExecutePlan", plan, snapshot);
       if (destroyed) return;
+      if (result.started && result.state.run) {
+        startedRunPlanId = result.state.run.planId;
+        watchedRunPlanId = startedRunPlanId;
+      }
       setWorkbenchState(result.state);
       listingReview = null;
       if (!result.started) {
@@ -920,12 +894,10 @@
   }
 
   const run = $derived(mainState?.run ?? null);
-  const doneCount = $derived(run?.rows.filter((row) => row.status === "done").length ?? 0);
-  const runFinishedAt = $derived(run?.finishedAt ?? null);
-  const runFinishedLabel = $derived(
-    runFinishedAt != null ? new Date(runFinishedAt).toLocaleString($locale) : "",
-  );
-
+  const runSummary = $derived(run ? summarizeRun(run) : null);
+  let startedRunPlanId = $state<string | null>(null);
+  let dismissedRunPlanId = $state<string | null>(null);
+  let untickedRunPlanId: string | null = null;
   let watchedRunPlanId: string | null = null;
   let refreshedRunPlanId: string | null = null;
 
@@ -942,8 +914,12 @@
       watchedRunPlanId = progress.planId;
       return;
     }
-    if (running || !loggedIn) return;
-    if (watchedRunPlanId !== progress.planId || refreshedRunPlanId === progress.planId) return;
+    if (running || watchedRunPlanId !== progress.planId) return;
+    if (untickedRunPlanId !== progress.planId) {
+      untickedRunPlanId = progress.planId;
+      rows = untrack(() => untickPlacedRows(rows, progress.rows));
+    }
+    if (!loggedIn || refreshedRunPlanId === progress.planId) return;
     refreshedRunPlanId = progress.planId;
     void refreshOrdersAfterRun();
   });
@@ -1358,59 +1334,6 @@
           {/each}
         </div>
       {/if}
-
-      {#if rejectedRows.length > 0}
-        <div
-          class="rounded-[var(--radius-md)] border border-border bg-surface-card p-2.5 text-xs"
-          data-workbench-preview
-        >
-          {#each rejectedRows as row (row.rowId)}
-            <div class="text-danger">
-              {row.name}: {t(ROW_ERROR_KEYS[row.reason ?? "bad-quantity"])}
-            </div>
-          {/each}
-        </div>
-      {/if}
-
-      {#if run}
-        <div
-          class="rounded-[var(--radius-md)] border border-border bg-surface-card p-2.5 text-xs"
-          data-workbench-progress
-          data-workbench-run-state={runFinishedAt != null ? "finished" : "running"}
-        >
-          <div class="mb-1 font-semibold">
-            {#if runFinishedAt != null}
-              <span class="text-text-muted">
-                {t("workbench.lastRunAt", { at: runFinishedLabel })} ·
-              </span>
-            {/if}
-            {t("workbench.runProgress", {
-              done: doneCount,
-              total: run.rows.length,
-            })}
-            {#if run.stopReason}
-              · {t(STOP_REASON_KEYS[run.stopReason])}
-            {/if}
-          </div>
-          {#each run.rows as row (row.rowId)}
-            <div class="flex items-center gap-2">
-              <span class="min-w-0 flex-1 truncate">{row.itemName}</span>
-              <span
-                class={row.status === "done"
-                  ? "text-success"
-                  : row.status === "failed" || row.status === "blocked"
-                    ? "text-danger"
-                    : "text-text-muted"}
-              >
-                {t(ROW_STATUS_KEYS[row.status])}
-              </span>
-              {#if row.error}
-                <span class="truncate text-danger" title={row.error}>{row.error}</span>
-              {/if}
-            </div>
-          {/each}
-        </div>
-      {/if}
     </div>
 
     <WorkbenchFooter
@@ -1427,8 +1350,12 @@
       {lastError}
       {reason}
       {nothingToList}
-      {doneCount}
-      runTotal={run?.rows.length ?? 0}
+      {rejectedRows}
+      {run}
+      {runSummary}
+      startedHere={run?.planId === startedRunPlanId}
+      dismissed={run?.planId === dismissedRunPlanId}
+      onDismiss={() => (dismissedRunPlanId = run?.planId ?? null)}
       {running}
       cancelling={mainState?.phase === "cancelling"}
       {loggedIn}

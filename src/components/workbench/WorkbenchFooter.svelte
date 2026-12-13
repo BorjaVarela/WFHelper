@@ -1,11 +1,29 @@
 <script lang="ts">
   import WorkbenchConfirm from "./WorkbenchConfirm.svelte";
-  import type { Translator } from "../../lib/i18n.js";
+  import WorkbenchRunStrip from "./WorkbenchRunStrip.svelte";
+  import type {
+    WorkbenchPlanValidation,
+    WorkbenchRunProgress,
+  } from "../../../config/shared/tradeWorkbenchTypes.js";
+  import type { summarizeRun } from "../../lib/tradeWorkbench/runResults.js";
+  import type { MessageKey, Translator } from "../../lib/i18n.js";
   import type {
     ListingReview,
     planTotals,
     resolveListBlockedReason,
   } from "../../lib/tradeWorkbench/queueModel.js";
+
+  const ROW_ERROR_KEYS: Record<
+    NonNullable<WorkbenchPlanValidation["rows"][number]["reason"]>,
+    MessageKey
+  > = {
+    "missing-safety": "workbench.rowError.missing-safety",
+    "over-safe": "workbench.rowError.over-safe",
+    "over-total": "workbench.rowError.over-total",
+    "bad-quantity": "workbench.rowError.bad-quantity",
+    "bad-price": "workbench.rowError.bad-price",
+    "missing-order-id": "workbench.rowError.missing-order-id",
+  };
 
   interface Props {
     review: ListingReview | null;
@@ -27,8 +45,12 @@
     lastError: string | null;
     reason: ReturnType<typeof resolveListBlockedReason>;
     nothingToList: string;
-    doneCount: number;
-    runTotal: number;
+    rejectedRows: (WorkbenchPlanValidation["rows"][number] & { name: string })[];
+    run: WorkbenchRunProgress | null;
+    runSummary: ReturnType<typeof summarizeRun> | null;
+    startedHere: boolean;
+    dismissed: boolean;
+    onDismiss: () => void;
     running: boolean;
     cancelling: boolean;
     loggedIn: boolean;
@@ -64,8 +86,12 @@
     lastError,
     reason,
     nothingToList,
-    doneCount,
-    runTotal,
+    rejectedRows,
+    run,
+    runSummary,
+    startedHere,
+    dismissed,
+    onDismiss,
     running,
     cancelling,
     loggedIn,
@@ -104,7 +130,20 @@
   class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-4 py-3 text-sm"
   data-workbench-footer
 >
-  {#if review}
+  {#if run && runSummary && (running || (runSummary.finished && !dismissed && !review))}
+    <WorkbenchRunStrip
+      {run}
+      summary={runSummary}
+      {running}
+      {cancelling}
+      {startedHere}
+      {separator}
+      {t}
+      {onCancelRun}
+      {onDismiss}
+    />
+  {/if}
+  {#if !running && review}
     <WorkbenchConfirm
       {review}
       {t}
@@ -113,7 +152,20 @@
       {onBack}
       {onConfirm}
     />
-  {:else}
+  {:else if !running}
+    {#if rejectedRows.length > 0}
+      <div
+        class="max-h-[16vh] w-full overflow-auto rounded-[var(--radius-md)] border border-border bg-surface-card p-2.5 text-xs"
+        data-workbench-preview
+      >
+        {#each rejectedRows as row (row.rowId)}
+          <div class="text-danger">
+            {row.name}: {t(ROW_ERROR_KEYS[row.reason ?? "bad-quantity"])}
+          </div>
+        {/each}
+      </div>
+    {/if}
+
     {#if reviewClosedNotice}
       <span role="status" class="text-warning" data-workbench-review-closed
         >{reviewClosedNotice}</span
@@ -173,8 +225,6 @@
             >
               {t("market.reprice.showLabel")}
             </button>
-          {:else if reason.kind === "running"}
-            {t("workbench.blocked.running", { done: doneCount, total: runTotal })}
           {:else if reason.kind === "signed-out"}
             <span data-workbench-signin-hint>{t("workbench.blocked.signIn")}</span>
             <button
@@ -214,11 +264,6 @@
             {/if}
           {/if}
         </div>
-      {/if}
-      {#if running}
-        <button type="button" class="btn-danger" data-workbench-cancel onclick={onCancelRun}>
-          {t(cancelling ? "workbench.cancelling" : "workbench.cancel")}
-        </button>
       {/if}
       <button
         type="button"
