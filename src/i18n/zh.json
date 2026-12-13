@@ -1910,6 +1910,7 @@
   "inventory.safety.reason.equipped": "当前已装备",
   "inventory.safety.reason.lastCopy": "最后一件",
   "inventory.safety.reason.spare": "保留 {count} 件备用",
+  "inventory.safety.reason.spareOne": "保留 {count} 件备用",
   "inventory.safety.reason.pinnedGoal": "钉选目标需要（{count}）",
   "inventory.safety.reason.unmasteredRecipe": "未精通配方需要（{count}）",
   "inventory.safety.reason.setKeep": "为整套保留（{count}）",

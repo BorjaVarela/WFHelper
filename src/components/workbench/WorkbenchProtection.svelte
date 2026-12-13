@@ -19,7 +19,7 @@
   data-workbench-protection-drawer
   class="flex max-h-[35vh] shrink-0 flex-wrap items-start gap-4 overflow-y-auto border-b border-border px-4 py-3"
 >
-  <div class="flex-1 basis-60">
+  <div class="flex basis-60 flex-col">
     <label class="flex items-center gap-2 text-xs text-text-muted">
       {t("workbench.safety.spareDefault")}
       <input
@@ -36,6 +36,15 @@
     <p id="workbench-spare-hint" class="m-0 mt-1 text-xs text-text-muted">
       {t("workbench.safety.spareDefaultHint")}
     </p>
+    <button
+      type="button"
+      class="btn-danger btn-sm mt-2 self-start"
+      {disabled}
+      data-workbench-safety-reset
+      onclick={resetSafetySettings}
+    >
+      {t("workbench.safety.reset")}
+    </button>
   </div>
   <section
     class="flex-1 basis-80 rounded-[var(--radius-md)] border border-border bg-surface-card p-3"
@@ -46,19 +55,10 @@
     >
       {t("workbench.safety.legend")}
     </h3>
-    <ul class="m-0 grid max-h-40 gap-1 overflow-y-auto pr-1 text-xs text-text-secondary">
+    <ul class="m-0 grid gap-x-3 gap-y-1 text-xs text-text-secondary sm:grid-cols-2">
       {#each SAFETY_REASON_KEYS as reasonKey (reasonKey)}
         <li>{t(reasonKey, { count: 1 })}</li>
       {/each}
     </ul>
   </section>
-  <button
-    type="button"
-    class="btn-danger btn-sm"
-    {disabled}
-    data-workbench-safety-reset
-    onclick={resetSafetySettings}
-  >
-    {t("workbench.safety.reset")}
-  </button>
 </div>

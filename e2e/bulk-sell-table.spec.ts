@@ -213,6 +213,7 @@ test.describe("Bulk sell table", () => {
     await expect(row.locator("[data-workbench-confirm-sales]")).toHaveCount(0);
     const reasons = expander.locator("[data-workbench-row-reason]");
     await expect(reasons.first()).toBeVisible();
+    await expect(reasons.filter({ hasText: /^Keeping 3 spares$/ })).toBeVisible();
     await expect(reasons.filter({ hasText: /\*|\)\s*\(/ })).toHaveCount(0);
     await expect(qty).toHaveValue("0");
     await expect(chip).toHaveText("Locked");

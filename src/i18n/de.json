@@ -1910,6 +1910,7 @@
   "inventory.safety.reason.equipped": "Derzeit ausgerüstet",
   "inventory.safety.reason.lastCopy": "Letztes Exemplar",
   "inventory.safety.reason.spare": "{count} als Reserve behalten",
+  "inventory.safety.reason.spareOne": "{count} als Reserve behalten",
   "inventory.safety.reason.pinnedGoal": "Für ein angepinntes Ziel benötigt ({count})",
   "inventory.safety.reason.unmasteredRecipe": "Für ein nicht gemeistertes Rezept benötigt ({count})",
   "inventory.safety.reason.setKeep": "Für ein komplettes Set behalten ({count})",
