@@ -2125,6 +2125,7 @@
   "workbench.safety.setKeep": "Keep set",
   "workbench.safety.setKeepHint": "Keep one assembled set of this",
   "workbench.section.pricing": "Pricing",
+  "workbench.section.pricingInputsInvalid": "Prices update once every pricing field has a number.",
   "workbench.strategyLabel": "Strategy",
   "workbench.queueEmpty": "No sellable items in this selection.",
   "workbench.signInHint": "Pricing and preview work signed out, but listing needs a warframe.market sign-in in the Market tab.",

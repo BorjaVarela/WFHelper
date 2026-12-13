@@ -50,13 +50,15 @@ export function pricingLoadsPending(loads: {
   awaitingSales: number;
   applyPending: boolean;
   marketLoading: boolean;
+  inputsInvalid: boolean;
 }): boolean {
   return (
     loads.medianLoads > 0 ||
     loads.salesLoads > 0 ||
     loads.awaitingSales > 0 ||
     loads.applyPending ||
-    loads.marketLoading
+    loads.marketLoading ||
+    loads.inputsInvalid
   );
 }
 

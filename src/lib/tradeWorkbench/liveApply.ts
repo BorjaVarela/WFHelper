@@ -3,6 +3,16 @@ interface DebouncedRunnerOptions {
   onPendingChange?: (pending: boolean) => void;
 }
 
+export function createApplyGeneration() {
+  let generation = 0;
+  return {
+    start(): () => boolean {
+      const current = ++generation;
+      return () => current !== generation;
+    },
+  };
+}
+
 /** Runs once after the last schedule, with optional early flush or cancellation. */
 export function createDebouncedRunner(run: () => void, options: DebouncedRunnerOptions = {}) {
   let timer: ReturnType<typeof setTimeout> | null = null;

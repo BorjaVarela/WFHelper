@@ -1,5 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createDebouncedRunner } from "../../../../src/lib/tradeWorkbench/liveApply.js";
+import {
+  createApplyGeneration,
+  createDebouncedRunner,
+} from "../../../../src/lib/tradeWorkbench/liveApply.js";
+
+describe("createApplyGeneration", () => {
+  it("cancels the previous apply when a new one starts", () => {
+    const generation = createApplyGeneration();
+    const first = generation.start();
+    expect(first()).toBe(false);
+
+    const second = generation.start();
+    expect(first()).toBe(true);
+    expect(second()).toBe(false);
+  });
+});
 
 describe("createDebouncedRunner", () => {
   beforeEach(() => {

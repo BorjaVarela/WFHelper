@@ -569,13 +569,14 @@ describe("sales floor", () => {
     );
   }
 
-  it("keeps pricing pending until every load and live apply is idle", () => {
+  it("keeps pricing pending until all loads are idle and pricing inputs are valid", () => {
     const idle = {
       medianLoads: 0,
       salesLoads: 0,
       awaitingSales: 0,
       applyPending: false,
       marketLoading: false,
+      inputsInvalid: false,
     };
     expect(pricingLoadsPending(idle)).toBe(false);
     expect(pricingLoadsPending({ ...idle, medianLoads: 1 })).toBe(true);
@@ -583,6 +584,7 @@ describe("sales floor", () => {
     expect(pricingLoadsPending({ ...idle, awaitingSales: 1 })).toBe(true);
     expect(pricingLoadsPending({ ...idle, applyPending: true })).toBe(true);
     expect(pricingLoadsPending({ ...idle, marketLoading: true })).toBe(true);
+    expect(pricingLoadsPending({ ...idle, inputsInvalid: true })).toBe(true);
   });
 
   it("preserves a manual price when the strategy and order book change", () => {

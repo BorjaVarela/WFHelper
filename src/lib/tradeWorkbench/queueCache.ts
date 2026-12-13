@@ -1,4 +1,24 @@
-import { dropStaleMarketData, type WorkbenchQueueRow } from "./queueModel.js";
+import { DEFAULT_DAMPING_RULE, type WorkbenchStrategyId } from "./pricingStrategies.js";
+import {
+  DEFAULT_SALES_FLOOR_PERCENT,
+  dropStaleMarketData,
+  type WorkbenchQueueRow,
+} from "./queueModel.js";
+
+interface QueuePricingSettings {
+  strategyId: WorkbenchStrategyId;
+  percentOffset: number;
+  averageCount: number;
+  averageThreshold: number;
+  marginCost: number;
+  marginPercent: number;
+  medianOffset: number;
+  dampMinBelow: number;
+  dampMaxPercent: number;
+  dampMaxPlat: number;
+  outlierPercentInput: number | null | undefined;
+  salesFloorPercentInput: number | null | undefined;
+}
 
 /** Order-book freshness, matching ORDERBOOK_TTL_MS in src/lib/wfm/orderBook.ts:
  *  the queue never carries a book the renderer itself calls stale, and a reopen
@@ -7,7 +27,22 @@ export const QUEUE_MARKET_TTL_MS = 45_000;
 
 // Process-lifetime only, never persisted: the rows hold live ParsedItem
 // references and a fetched order book that would be stale on the next launch.
+// The pricing settings ride along so a reopen re-prices with the same strategy.
 let cachedRows: readonly WorkbenchQueueRow[] = [];
+let cachedPricingSettings: Readonly<QueuePricingSettings> = {
+  strategyId: "cheapest-minus-one",
+  percentOffset: -5,
+  averageCount: 5,
+  averageThreshold: 10,
+  marginCost: 0,
+  marginPercent: 20,
+  medianOffset: 0,
+  dampMinBelow: DEFAULT_DAMPING_RULE.minListingsBelow,
+  dampMaxPercent: DEFAULT_DAMPING_RULE.maxDropPercent,
+  dampMaxPlat: DEFAULT_DAMPING_RULE.maxDropPlat,
+  outlierPercentInput: DEFAULT_DAMPING_RULE.outlierPercent,
+  salesFloorPercentInput: DEFAULT_SALES_FLOOR_PERCENT,
+};
 // The book ages from its fetch, not from the last row edit: editing quantities
 // for an hour must not keep a stale book "fresh".
 let marketFetchedAt = 0;
@@ -24,6 +59,14 @@ export function readCachedQueueRows(now: number = Date.now()): readonly Workbenc
 
 export function writeCachedQueueRows(rows: readonly WorkbenchQueueRow[]): void {
   cachedRows = rows;
+}
+
+export function readCachedQueuePricingSettings(): Readonly<QueuePricingSettings> {
+  return cachedPricingSettings;
+}
+
+export function writeCachedQueuePricingSettings(settings: Readonly<QueuePricingSettings>): void {
+  cachedPricingSettings = settings;
 }
 
 /** Called when an order book was just attached to the rows. */

@@ -2105,6 +2105,7 @@
   "workbench.safety.setKeep": "Set behalten",
   "workbench.safety.setKeepHint": "Ein komplettes Set davon behalten",
   "workbench.section.pricing": "Preisgestaltung",
+  "workbench.section.pricingInputsInvalid": "Die Preise werden aktualisiert, sobald in allen Preisfeldern eine Zahl steht.",
   "workbench.strategyLabel": "Strategie",
   "workbench.queueEmpty": "Keine handelbaren Gegenstände in dieser Auswahl.",
   "workbench.signInHint": "Preise und Vorschau gehen ohne Anmeldung, aber zum Einstellen musst du dich im Market-Tab bei warframe.market anmelden.",
