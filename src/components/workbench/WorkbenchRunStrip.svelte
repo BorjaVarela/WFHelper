@@ -12,23 +12,13 @@
     running: boolean;
     cancelling: boolean;
     startedHere: boolean;
-    separator: string;
     t: Translator;
     onCancelRun: () => void;
     onDismiss: () => void;
   }
 
-  const {
-    run,
-    summary,
-    running,
-    cancelling,
-    startedHere,
-    separator,
-    t,
-    onCancelRun,
-    onDismiss,
-  }: Props = $props();
+  const { run, summary, running, cancelling, startedHere, t, onCancelRun, onDismiss }: Props =
+    $props();
 
   const STOP_REASON_KEYS: Record<Exclude<WorkbenchStopReason, "completed">, MessageKey> = {
     cancelled: "workbench.stopReason.cancelled",
@@ -57,7 +47,7 @@
         }),
       );
     }
-    return parts.join(running ? " · " : separator);
+    return parts.join(" · ");
   });
   const stopReason = $derived(
     summary.stopReason && summary.stopReason !== "completed"

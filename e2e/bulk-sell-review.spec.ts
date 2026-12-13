@@ -135,7 +135,7 @@ test.describe("Bulk sell review", () => {
     await expect(execute).toHaveText("List 1");
     await execute.click();
     await expect(summary).toBeVisible();
-    await expect(summary).toHaveText("1 update, 1 item, 61p total");
+    await expect(summary).toHaveText("1 update · 1 item · 61p total");
     const line = footer.locator("[data-workbench-confirm-line]");
     await expect(line).toHaveCount(1);
     await expect(line).toHaveAttribute("data-workbench-confirm-mode", "update");
@@ -178,7 +178,7 @@ test.describe("Bulk sell review", () => {
     await footer.locator("[data-workbench-confirm-send]").click();
 
     const results = footer.locator("[data-workbench-run-results]");
-    await expect(results.getByRole("status")).toHaveText("0 placed, 1 failed");
+    await expect(results.getByRole("status")).toHaveText("0 placed · 1 failed");
     await expect(
       results.getByText(
         "Items that didn't go through stay ticked. Check the reason, then list them again.",

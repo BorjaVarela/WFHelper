@@ -1375,7 +1375,6 @@
       onCancelRun={cancelRun}
       review={listingReview}
       {reviewClosedNotice}
-      {separator}
       {sending}
       onBack={closeReview}
       onConfirm={() => void confirmListing()}

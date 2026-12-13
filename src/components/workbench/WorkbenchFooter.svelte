@@ -28,7 +28,6 @@
   interface Props {
     review: ListingReview | null;
     reviewClosedNotice: string | null;
-    separator: string;
     sending: boolean;
     onBack: () => void;
     onConfirm: () => void;
@@ -69,7 +68,6 @@
   const {
     review,
     reviewClosedNotice,
-    separator,
     sending,
     onBack,
     onConfirm,
@@ -137,7 +135,6 @@
       {running}
       {cancelling}
       {startedHere}
-      {separator}
       {t}
       {onCancelRun}
       {onDismiss}
@@ -147,7 +144,7 @@
     <WorkbenchConfirm
       {review}
       {t}
-      summary={batchParts.join(separator)}
+      summary={batchParts.join(" · ")}
       {sending}
       {onBack}
       {onConfirm}
