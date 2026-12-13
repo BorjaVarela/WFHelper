@@ -3,7 +3,7 @@
     itemImageFirstSource,
     shouldRetryItemImageFallback,
   } from "../lib/inventory/cardImage.js";
-  import { reportPlaceholderIcon } from "../stores/devMode.js";
+  import { clearPlaceholderIcon, reportPlaceholderIcon } from "../stores/devMode.js";
   import { tr } from "../lib/i18n.js";
   import { deImageFallbacks } from "../lib/deImageFallback.js";
 
@@ -39,6 +39,8 @@
   $: if (shouldRetryItemImageFallback(failed, src, secondSrc, lastFailedFallback)) {
     useFallbackSrc = true;
     failed = false;
+    const key = auditKey || alt;
+    if (key) clearPlaceholderIcon(key);
   }
   $: effectiveSrc = useFallbackSrc
     ? secondSrc
