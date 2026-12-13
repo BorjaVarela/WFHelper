@@ -73,6 +73,7 @@
     type QueueListedFilter,
     type WorkbenchQueueRow as QueueRow,
   } from "../../lib/tradeWorkbench/queueModel.js";
+  import { rowNeedsAttention } from "../../lib/tradeWorkbench/queueTable.js";
   import {
     markQueueMarketFetched,
     readCachedQueuePricingSettings,
@@ -152,6 +153,7 @@
   let filter = $state("");
   let minPlat = $state<number | null>(null);
   let maxPlat = $state<number | null>(null);
+  let attentionOnly = $state(false);
   let listedFilter = $state<QueueListedFilter>("all");
   let myOrders = $state<WfmOrder[]>([]);
   /** False until a fetch of our own orders succeeded; every row would otherwise
@@ -254,9 +256,14 @@
     plat: { min: numOrUndef(minPlat) ?? null, max: numOrUndef(maxPlat) ?? null },
     listed: listedFilter,
   });
-  const filteredRows = $derived(filterQueueRows(rows, queueFilter));
+  const attentionRows = $derived.by(() => {
+    const context = { salesFloorPercent, ordersReady, checkingPriceIds };
+    return rows.filter((row) => rowNeedsAttention(row, context));
+  });
+  const filterSource = $derived(attentionOnly ? attentionRows : rows);
+  const filteredRows = $derived(filterQueueRows(filterSource, queueFilter));
   let queueTable: ReturnType<typeof WorkbenchQueueTable>;
-  const noPriceHidden = $derived(unpricedHiddenCount(rows, queueFilter));
+  const noPriceHidden = $derived(unpricedHiddenCount(filterSource, queueFilter));
   const selectedCount = $derived(rows.filter((row) => row.selected).length);
   const remainingMarketCount = $derived(rowsNeedingMarketData(rows).length);
 
@@ -733,11 +740,14 @@
 
   async function showItem(row: QueueRow | undefined): Promise<void> {
     if (!row) return;
-    // A filter or the display cap can hide the first blocked item.
     if (!queueTable.isVisible(row.rowId)) {
-      filter = row.itemName;
-      minPlat = maxPlat = null;
-      listedFilter = "all";
+      if (!filteredRows.some((match) => match.rowId === row.rowId)) {
+        filter = row.itemName;
+        minPlat = maxPlat = null;
+        listedFilter = "all";
+        attentionOnly = false;
+        await tick();
+      }
       queueTable.reveal(row.rowId);
       await tick();
     }
@@ -1061,6 +1071,8 @@
         bind:minPlat
         bind:maxPlat
         bind:listedFilter
+        bind:attentionOnly
+        attentionCount={attentionRows.length}
         {FIELD_CLASS}
         {t}
         {noPriceHidden}

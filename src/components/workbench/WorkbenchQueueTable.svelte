@@ -62,7 +62,7 @@
     changeSpare,
   }: Props = $props();
 
-  const QUEUE_DISPLAY_CAP = 100;
+  const PAGE_SIZE = 100;
   const columns = [
     ["item", "common.item"],
     ["have", "workbench.table.have"],
@@ -75,22 +75,16 @@
   const context = $derived({ salesFloorPercent, ordersReady, checkingPriceIds, runRows });
   let sort = $state<QueueSort>({ key: "default", direction: "desc" });
   let orderIds = $state.raw<string[]>([]);
-  let revealedId = $state<string | null>(null);
+  let limit = $state(PAGE_SIZE);
   const orderedRows = $derived(applyFrozenOrder(filteredRows, orderIds));
-  const visibleRows = $derived.by(() => {
-    const page = orderedRows.slice(0, QUEUE_DISPLAY_CAP);
-    const target = revealedId && orderedRows.find((row) => row.rowId === revealedId);
-    // Reserve the last slot for a footer target beyond the cap.
-    if (target && !page.includes(target)) page[QUEUE_DISPLAY_CAP - 1] = target;
-    return page;
-  });
+  const visibleRows = $derived(orderedRows.slice(0, limit));
+  const nextCount = $derived(Math.min(PAGE_SIZE, orderedRows.length - visibleRows.length));
   const ticked = $derived(filteredRows.filter((row) => row.selected).length);
   const allTicked = $derived(ticked > 0 && ticked === filteredRows.length);
   const tickLabel = $derived(t("workbench.table.tickAll", { count: filteredRows.length }));
 
   function sortRows(): void {
     orderIds = sortQueueRowIds(filteredRows, sort, context);
-    revealedId = null;
   }
 
   // Only the loading transition should trigger a new order. Edits keep their positions.
@@ -108,7 +102,8 @@
   }
 
   export function reveal(rowId: string): void {
-    revealedId = rowId;
+    const index = orderedRows.findIndex((row) => row.rowId === rowId);
+    limit = Math.max(limit, index + 1);
   }
 </script>
 
@@ -189,4 +184,16 @@
       {/each}
     </tbody>
   </table>
+  {#if nextCount > 0}
+    <button
+      type="button"
+      class="btn-secondary btn-sm self-center"
+      data-workbench-show-more
+      onclick={() => (limit += PAGE_SIZE)}
+    >
+      {t(nextCount === 1 ? "workbench.table.showMoreOne" : "workbench.table.showMoreOther", {
+        count: nextCount,
+      })}
+    </button>
+  {/if}
 {/if}

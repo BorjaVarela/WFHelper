@@ -73,9 +73,6 @@
   );
   const needsOverride = $derived(rowNeedsOverride(row));
   const fallbackPrice = $derived(effectivePrice({ ...row, manualPrice: null }));
-  // Keep the existing listed-price wording for changes in this table.
-  const statusTranslator: Translator = (key, params) =>
-    t(key === "workbench.status.update" ? "workbench.row.listedPriceChange" : key, params);
   const median = $derived(row.salesMedian48h == null ? null : Math.round(row.salesMedian48h));
   const ignored = $derived(row.suggestion && ignoredListingsLabel(row.suggestion.inputs, t));
 
@@ -207,7 +204,7 @@
         "cancelled",
       ].includes(status.kind)}
       title={status.kind === "failed" ? status.error : undefined}
-      >{queueRowStatusText(status, statusTranslator)}</span
+      >{queueRowStatusText(status, t)}</span
     >
     {#if needsOverride}
       <label class="flex items-center gap-1 text-xs text-danger" title={reservationTitle}>

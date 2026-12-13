@@ -2008,7 +2008,6 @@
   "workbench.ordersFetchFailed": "warframe.market 주문을 읽지 못해 모든 행이 새 주문으로 등록됩니다.",
   "workbench.row.checkingPrice": "가격 확인 중...",
   "workbench.row.listed": "{price}플에 등록됨",
-  "workbench.row.listedPriceChange": "{from}플 → {to}플에 등록됨",
   "workbench.row.listedQuantityChange": "수량 {from} → {to}",
   "workbench.row.listedUnchanged": "등록됨, 변경 없음",
   "workbench.row.reserved": "{count}개 보호",
