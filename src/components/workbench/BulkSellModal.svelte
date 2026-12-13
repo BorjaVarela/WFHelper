@@ -906,7 +906,7 @@
 
       <div class="grid gap-3 md:grid-cols-2" data-workbench-strategy>
         <fieldset
-          class="flex flex-wrap items-end gap-3 rounded-[var(--radius-md)] border border-border p-3"
+          class="flex flex-wrap content-start items-end gap-3 rounded-[var(--radius-md)] border border-border p-3"
         >
           <legend class="px-1 font-display text-xs uppercase tracking-[0.06em] text-text-secondary">
             {t("workbench.section.pricing")}
@@ -971,7 +971,7 @@
         </fieldset>
 
         <fieldset
-          class="flex flex-wrap items-end gap-3 rounded-[var(--radius-md)] border border-border p-3"
+          class="flex flex-wrap content-start items-end gap-3 rounded-[var(--radius-md)] border border-border p-3"
         >
           <legend class="px-1 font-display text-xs uppercase tracking-[0.06em] text-text-secondary">
             {t("workbench.damping.title")}
