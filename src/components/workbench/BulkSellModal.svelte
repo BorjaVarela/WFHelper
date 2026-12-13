@@ -2,6 +2,7 @@
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
 
+  import WorkbenchFooter from "./WorkbenchFooter.svelte";
   import WorkbenchQueueRow from "./WorkbenchQueueRow.svelte";
   import WorkbenchReview from "./WorkbenchReview.svelte";
   import ModalShell from "../ModalShell.svelte";
@@ -1400,146 +1401,36 @@
       {/if}
     </div>
 
-    <footer
-      class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-4 py-3 text-sm"
-      data-workbench-footer
-    >
-      {#if totals.batchRows > 0}
-        <span class="text-text-secondary" data-workbench-totals>
-          {batchParts.join(" · ")}
-          {#if totals.unchangedRows}
-            · {t("workbench.totals.unchanged", { count: totals.unchangedRows })}
-          {/if}
-          {#if remaining}
-            · {remainingLabel}
-          {/if}
-        </span>
-      {/if}
-      {#if heldCount > 0}
-        <span class="text-warning" data-workbench-held>{heldLabel}</span>
-      {/if}
-      {#if uncheckedSalesCount > 0}
-        <span class="text-text-muted">
-          {t(
-            uncheckedSalesCount === 1
-              ? "workbench.execute.uncheckedSalesRowsOne"
-              : "workbench.execute.uncheckedSalesRowsOther",
-            { count: uncheckedSalesCount },
-          )}
-        </span>
-      {/if}
-      {#if unpricedCount && !pricingPending && reason?.kind !== "unpriced"}
-        <span class="text-danger" data-workbench-unpriced>{unpricedLabel}</span>
-      {/if}
-      <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
-        {#if lastError}
-          <span
-            class="min-w-0 break-words rounded-[var(--radius-md)] border border-danger/40 bg-danger/10 px-2 py-1 text-danger"
-            data-workbench-error
-          >
-            {lastError}
-          </span>
-        {/if}
-        {#if reason}
-          <div
-            class="flex flex-wrap items-center gap-2"
-            data-workbench-blocked-reason={reason.kind}
-          >
-            {#if reason.kind === "review-required"}
-              {t("workbench.blocked.review")}
-              <button
-                type="button"
-                class="btn-secondary"
-                data-workbench-blocked-action="show"
-                onclick={() =>
-                  document
-                    .querySelector("[data-workbench-review]")
-                    ?.scrollIntoView({ block: "center" })}
-              >
-                {t("market.reprice.showLabel")}
-              </button>
-            {:else if reason.kind === "running"}
-              {t("workbench.blocked.running", { done: doneCount, total: run?.rows.length ?? 0 })}
-            {:else if reason.kind === "signed-out"}
-              <span data-workbench-signin-hint>{t("workbench.blocked.signIn")}</span>
-              <button
-                type="button"
-                class="btn-secondary"
-                data-workbench-blocked-action="signin"
-                onclick={signIn}>{t("market.signIn")}</button
-              >
-            {:else if reason.kind === "reading-orders"}
-              {t("workbench.blocked.reading")}
-            {:else if reason.kind === "orders-unreadable"}
-              {t("workbench.blocked.unreadable")}
-              <button
-                type="button"
-                class="btn-secondary"
-                data-workbench-blocked-action="retry"
-                onclick={retryOwnOrders}>{t("common.retry")}</button
-              >
-            {:else if reason.kind === "pricing"}
-              {reason.done != null && reason.total != null
-                ? t("workbench.blocked.checking", { done: reason.done, total: reason.total })
-                : t("workbench.blocked.loading")}
-            {:else if reason.kind === "pricing-inputs"}
-              <span data-workbench-pricing-invalid>{t("workbench.blocked.pricingInputs")}</span>
-            {:else if reason.kind === "unpriced"}
-              <span class="text-danger" data-workbench-unpriced>{unpricedLabel}</span>
-              <button
-                type="button"
-                class="btn-secondary"
-                data-workbench-blocked-action="show"
-                onclick={() => showItem(unpricedSelectedRows(rows)[0])}
-                >{t("market.reprice.showLabel")}</button
-              >
-              <button
-                type="button"
-                class="btn-secondary"
-                data-workbench-blocked-action="untick"
-                onclick={untickUnpriced}
-                >{t(
-                  reason.count === 1
-                    ? "workbench.blocked.untickOne"
-                    : "workbench.blocked.untickOther",
-                )}</button
-              >
-            {:else if reason.kind === "nothing-to-list"}
-              {nothingToList}
-              {#if reason.heldCount}
-                <button
-                  type="button"
-                  class="btn-secondary"
-                  data-workbench-blocked-action="show-held"
-                  onclick={() => showItem(heldSelectedRows(rows, salesFloorPercent)[0])}
-                  >{t("workbench.blocked.showHeld")}</button
-                >
-              {/if}
-            {/if}
-          </div>
-        {/if}
-        {#if running}
-          <button type="button" class="btn-danger" data-workbench-cancel onclick={cancelRun}>
-            {t(mainState?.phase === "cancelling" ? "workbench.cancelling" : "workbench.cancel")}
-          </button>
-        {/if}
-        <button
-          type="button"
-          class="btn-primary px-6 py-2.5 text-base"
-          disabled={reason !== null || marketBusy}
-          title={!loggedIn ? t("workbench.blocked.signIn") : undefined}
-          data-workbench-execute
-          onclick={() => void executePlan()}
-        >
-          {#if remaining}
-            {t("workbench.execute.first", { batch: totals.batchRows, total: totals.rows })}
-          {:else if totals.batchRows}
-            {t("workbench.execute.count", { count: totals.batchRows })}
-          {:else}
-            {t("workbench.execute")}
-          {/if}
-        </button>
-      </div>
-    </footer>
+    <WorkbenchFooter
+      {totals}
+      {batchParts}
+      {remaining}
+      {remainingLabel}
+      {heldCount}
+      {heldLabel}
+      {uncheckedSalesCount}
+      {unpricedCount}
+      {unpricedLabel}
+      {pricingPending}
+      {lastError}
+      {reason}
+      {nothingToList}
+      {doneCount}
+      runTotal={run?.rows.length ?? 0}
+      {running}
+      cancelling={mainState?.phase === "cancelling"}
+      {loggedIn}
+      {marketBusy}
+      {t}
+      onShowReview={() =>
+        document.querySelector("[data-workbench-review]")?.scrollIntoView({ block: "center" })}
+      onSignIn={signIn}
+      onRetryOrders={retryOwnOrders}
+      onShowUnpriced={() => showItem(unpricedSelectedRows(rows)[0])}
+      onUntickUnpriced={untickUnpriced}
+      onShowHeld={() => showItem(heldSelectedRows(rows, salesFloorPercent)[0])}
+      onCancelRun={cancelRun}
+      onExecute={() => void executePlan()}
+    />
   </div>
 </ModalShell>
