@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from "svelte";
+  import { get } from "svelte/store";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
 
   import WorkbenchPricingBar, { FIELD_CLASS } from "./WorkbenchPricingBar.svelte";
@@ -19,6 +20,7 @@
   import { inventorySelection } from "../../stores/inventorySelection.js";
   import { setMarketViewState } from "../../stores/market.js";
   import { relicDb } from "../../stores/relics.js";
+  import { setWorkbenchPricing, workbenchPricing } from "../../stores/workbenchPricing.js";
   import { safeToList, SAFETY_REASON_KEYS } from "../../lib/inventory/safetyRules.js";
   import { setRootOf } from "../../lib/inventory/fullSets.js";
   import { confirmWithDialog, invoke, tradeInvoke } from "../../lib/ipc.js";
@@ -74,9 +76,9 @@
   } from "../../lib/tradeWorkbench/queueModel.js";
   import {
     markQueueMarketFetched,
-    readCachedQueuePricingSettings,
+    readCachedMarginCost,
     readCachedQueueRows,
-    writeCachedQueuePricingSettings,
+    writeCachedMarginCost,
     writeCachedQueueRows,
   } from "../../lib/tradeWorkbench/queueCache.js";
   import { setWorkbenchState, workbenchState } from "../../lib/tradeWorkbench/workbenchState.js";
@@ -169,14 +171,14 @@
   // Captured at init: the persist effect below flushes on mount, so it would
   // overwrite the cache with the empty starting rows before the async open reads it.
   const restoredRows = readCachedQueueRows();
-  const restoredPricing = readCachedQueuePricingSettings();
+  const restoredPricing = get(workbenchPricing);
   let queueBuilt = $state(false);
 
   let strategyId = $state(restoredPricing.strategyId);
   let percentOffset = $state(restoredPricing.percentOffset);
   let averageCount = $state(restoredPricing.averageCount);
   let averageThreshold = $state(restoredPricing.averageThreshold);
-  let marginCost = $state(restoredPricing.marginCost);
+  let marginCost = $state(readCachedMarginCost());
   let marginPercent = $state(restoredPricing.marginPercent);
   let medianOffset = $state(restoredPricing.medianOffset);
   let medianLoads = $state(0);
@@ -196,8 +198,8 @@
   let dampMinBelow = $state(restoredPricing.dampMinBelow);
   let dampMaxPercent = $state(restoredPricing.dampMaxPercent);
   let dampMaxPlat = $state(restoredPricing.dampMaxPlat);
-  let outlierPercentInput = $state(restoredPricing.outlierPercentInput);
-  let salesFloorPercentInput = $state(restoredPricing.salesFloorPercentInput);
+  let outlierPercentInput = $state<number | null | undefined>(restoredPricing.outlierPercent);
+  let salesFloorPercentInput = $state<number | null | undefined>(restoredPricing.salesFloorPercent);
 
   const salesFloorPercent = $derived(
     normalizeGuardPercent(salesFloorPercentInput, DEFAULT_SALES_FLOOR_PERCENT),
@@ -290,19 +292,19 @@
   });
 
   $effect(() => {
-    writeCachedQueuePricingSettings({
+    writeCachedMarginCost(marginCost);
+    setWorkbenchPricing({
       strategyId,
       percentOffset,
       averageCount,
       averageThreshold,
-      marginCost,
       marginPercent,
       medianOffset,
       dampMinBelow,
       dampMaxPercent,
       dampMaxPlat,
-      outlierPercentInput,
-      salesFloorPercentInput,
+      outlierPercent: outlierPercentInput,
+      salesFloorPercent: salesFloorPercentInput,
     });
   });
 
