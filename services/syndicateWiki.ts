@@ -1,4 +1,5 @@
 import type { ISyndicate, IVendor, IVendorOffer } from "warframe-public-export-plus";
+import { deTextureUrl } from "../config/shared/deTextureUrl";
 import { fallbackNameFromUniqueName } from "../config/shared/displayName";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import { asRecord } from "../config/shared/objectValidation";
@@ -26,7 +27,7 @@ import {
   lookupItem,
   toIconMirrorUrl,
 } from "./itemDatabase";
-import { packIconSource } from "./itemIconFallbacks";
+import { packIconSource, UNLISTED_ITEMS } from "./itemIconFallbacks";
 import { withScope } from "./logger";
 import { localizedDictValue } from "./regionNames";
 import { STEEL_PATH_EPOCH_MS } from "./worldStateSteelPath";
@@ -107,6 +108,12 @@ function packName(itemType: string, storeItem: string) {
   return null;
 }
 
+function itemIconSource(item: ReturnType<typeof lookupItem>): string | null {
+  // DE serves the current texture, while browse.wf can lag and return 404.
+  if (item?.deTexture) return deTextureUrl(item.deTexture);
+  return item?.browseWfUrl ?? null;
+}
+
 function resolveItem(path: string) {
   const itemType = path.replace("/StoreItems/", "/");
   // Some items are indexed by their original store path.
@@ -115,12 +122,26 @@ function resolveItem(path: string) {
   const name = item
     ? localizedNameFields(base ? itemType : path, item.name).displayName || item.name
     : packName(itemType, path);
-  const packIcon = item ? null : toIconMirrorUrl(packIconSource(path) ?? packIconSource(itemType));
-  const donor = borrowedIcons.get(itemType);
+  const packSource = item ? null : (packIconSource(path) ?? packIconSource(itemType));
+  const packIcon = toIconMirrorUrl(packSource);
+  const donorType = borrowedIcons.get(itemType);
+  const donor = !item?.imageUrl && !packIcon && donorType ? lookupItem(donorType) : null;
+  const iconUrl = item?.imageUrl ?? packIcon ?? donor?.imageUrl ?? null;
+  let upstream = packIcon ? packSource : itemIconSource(donor ?? item);
+  if (!upstream && donor?.imageUrl) {
+    // An unlisted donor can borrow its art from another item in the database.
+    const iconFrom = UNLISTED_ITEMS.find((entry) => entry.uniqueName === donorType)?.iconFrom;
+    const original = iconFrom ? lookupItem(iconFrom) : null;
+    if (original?.imageUrl === iconUrl) upstream = itemIconSource(original);
+  }
   return {
     itemType,
     name: name || fallbackNameFromUniqueName(itemType),
-    iconUrl: item?.imageUrl ?? packIcon ?? (donor ? (lookupItem(donor)?.imageUrl ?? null) : null),
+    iconUrl,
+    iconFallbackUrl:
+      iconUrl && upstream !== iconUrl && process.env.WFHELPER_ICON_MIRROR_DISABLED !== "1"
+        ? upstream
+        : null,
     category: categoryFor(item?.category, itemType),
   };
 }
@@ -146,25 +167,30 @@ function buildEntry(
     colour: colour(row?.colour?.value),
     backgroundColour: colour(row?.backgroundColour?.value),
     iconPath: row?.icon ?? null,
-    dailyBin: row?.dailyLimitBin?.replace(/^STANDING_LIMIT_BIN_/, "") || null,
+    dailyBin: row?.dailyLimitBin?.replace(/^STANDING_LIMIT_BIN_/, "") || meta?.dailyBin || null,
     // The inventory has a Kahl pool, but both milestone ladders advance without standing.
     dailyField: milestone ? null : (dailyField ?? meta?.dailyField ?? null),
     ranks: titles
-      .map<SyndicateWikiRank>((t) => ({
-        level: t.level,
-        title:
-          localizedDictValue(t.name) ??
-          meta?.titles.find((r) => r.level === t.level)?.name ??
-          String(t.level),
-        minStanding: milestone ? null : t.minStanding,
-        maxStanding: milestone ? null : t.maxStanding,
-        perks: localizedDictValue(t.description),
-        sigilUrl: t.icon ? "https://browse.wf" + t.icon : null,
-      }))
+      .map<SyndicateWikiRank>((t) => {
+        const upstream = t.icon ? "https://browse.wf" + t.icon : null;
+        const sigilUrl = toIconMirrorUrl(upstream);
+        return {
+          level: t.level,
+          title:
+            localizedDictValue(t.name) ??
+            meta?.titles.find((r) => r.level === t.level)?.name ??
+            String(t.level),
+          minStanding: milestone ? null : t.minStanding,
+          maxStanding: milestone ? null : t.maxStanding,
+          perks: localizedDictValue(t.description),
+          sigilUrl,
+          sigilFallbackUrl: sigilUrl && upstream !== sigilUrl ? upstream : null,
+        };
+      })
       .sort((a, b) => a.level - b.level),
     tradeIns: (row?.medallions ?? []).map<SyndicateTradeIn>(({ itemType, standing }) => {
-      const { name, iconUrl } = resolveItem(itemType);
-      return { itemType, name, iconUrl, standing };
+      const { name, iconUrl, iconFallbackUrl } = resolveItem(itemType);
+      return { itemType, name, iconUrl, iconFallbackUrl, standing };
     }),
     tradeInsCappedByDailyLimit: row?.medallionsCappedByDailyLimit ?? false,
     offerings: (row?.favours ?? []).map<SyndicateOffering>(
@@ -243,16 +269,17 @@ const cadences = {
 } satisfies Record<string, VendorCadence>;
 
 function vendorItem(offer: IVendorOffer): SyndicateVendorItem {
-  const { itemType, name, iconUrl } = resolveItem(offer.storeItem);
+  const { itemType, name, iconUrl, iconFallbackUrl } = resolveItem(offer.storeItem);
   return {
     storeItem: offer.storeItem,
     itemType,
     name,
     iconUrl,
+    iconFallbackUrl,
     quantity: offer.quantity,
     prices: (offer.itemPrices ?? []).map(({ ItemType, ItemCount }) => {
-      const { itemType, name, iconUrl } = resolveItem(ItemType);
-      return { itemType, name, iconUrl, count: ItemCount };
+      const { itemType, name, iconUrl, iconFallbackUrl } = resolveItem(ItemType);
+      return { itemType, name, iconUrl, iconFallbackUrl, count: ItemCount };
     }),
     standingCost: offer.syndicate?.standingCost || null,
     requiredRank: offer.syndicate?.minRank || null,

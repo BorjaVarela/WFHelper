@@ -11,8 +11,10 @@ export interface SyndicateWikiRank {
   maxStanding: number | null;
   /** Localized rank description. */
   perks: string | null;
-  /** Remote browse.wf rank sigil. */
+  /** Rank sigil on the WFHelper icon mirror. */
   sigilUrl: string | null;
+  /** Raw browse.wf sigil, for when the mirror has not got it yet. */
+  sigilFallbackUrl: string | null;
 }
 
 export interface SyndicateTradeIn {
@@ -22,6 +24,8 @@ export interface SyndicateTradeIn {
   name: string;
   /** Item database artwork. */
   iconUrl: string | null;
+  /** Raw upstream icon for when the mirror lacks it, or null when absent or equal to iconUrl. */
+  iconFallbackUrl: string | null;
   /** Standing earned per item. */
   standing: number;
 }
@@ -43,6 +47,8 @@ export interface SyndicateOffering {
   name: string;
   /** Item database artwork. */
   iconUrl: string | null;
+  /** Raw upstream icon for when the mirror lacks it, or null when absent or equal to iconUrl. */
+  iconFallbackUrl: string | null;
   /** Offering filter group. */
   category: SyndicateOfferingCategory;
   /** Standing spent per purchase. */
@@ -68,7 +74,7 @@ export interface SyndicateWikiEntry {
   backgroundColour: string | null;
   /** Original DE syndicate sigil path. */
   iconPath: string | null;
-  /** DE standing pool suffix. */
+  /** DE's standing pool suffix, falling back to the planner's pool for syndicates absent from DE's export. */
   dailyBin: string | null;
   /** Inventory key holding today's remaining standing allowance. */
   dailyField: string | null;
@@ -109,6 +115,8 @@ export interface SyndicateVendorItem {
   name: string;
   /** Item database artwork. */
   iconUrl: string | null;
+  /** Raw upstream icon for when the mirror lacks it, or null when absent or equal to iconUrl. */
+  iconFallbackUrl: string | null;
   /** Units received per purchase. */
   quantity: number;
   /** Fixed costs only, since random price ranges depend on live stock. */
@@ -119,6 +127,8 @@ export interface SyndicateVendorItem {
     name: string;
     /** Currency artwork. */
     iconUrl: string | null;
+    /** Raw upstream icon for when the mirror lacks it, or null when absent or equal to iconUrl. */
+    iconFallbackUrl: string | null;
     /** Units spent per purchase. */
     count: number;
   }[];
