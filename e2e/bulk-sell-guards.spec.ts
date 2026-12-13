@@ -132,3 +132,55 @@ test.describe("Bulk sell price guards", () => {
     await expect(row.getByText("ignored 1 listing at 1p")).toHaveCount(0);
   });
 });
+
+test.describe("Bulk sell with unavailable recent sales", () => {
+  test.setTimeout(180_000);
+
+  let harness: ElectronTestHarness | undefined;
+
+  test.afterAll(async () => {
+    await closeElectronTestHarness(harness);
+  });
+
+  test("keeps the unchecked row in the listing totals", async () => {
+    harness = await launchElectronTestHarness("wfh-bulk-sell-unchecked-", {
+      entryPoint: path.resolve("e2e/scenarios/bulk-sell-guards.cjs"),
+      inventory: inventory(),
+      onPage: async (page) => {
+        await page.addInitScript(() => {
+          window.fetch = async () =>
+            Response.json({ error: "Fixture price unavailable" }, { status: 503 });
+        });
+      },
+    });
+    const { page } = harness;
+    await openView(page, "inventory");
+    await page.locator('[data-tour-tab="all_parts"]').click();
+    await expect(page.locator(`[data-inventory-card="${RECEIVER}"]`)).toBeVisible({
+      timeout: 30_000,
+    });
+    await page.locator("[data-inventory-select-toggle]").click();
+    await expect(page.locator("[data-inventory-select-all]")).toBeEnabled();
+    await page.locator("[data-inventory-select-all]").click();
+    await page.locator("[data-bulk-sell-open]").click();
+    const row = page.locator("[data-workbench-row]");
+    await expect(row).toBeVisible({ timeout: 30_000 });
+    await page.locator("[data-workbench-select-all]").click();
+    await page.locator("[data-workbench-load-market]").click();
+
+    await expect(
+      row.getByText("48h sales unavailable, floor not checked", { exact: true }),
+    ).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(row.getByText("far below recent sales")).toHaveCount(0);
+    const footer = page.locator("[data-workbench-footer]");
+    await expect(
+      footer.getByText("1 rows not checked against recent sales", { exact: true }),
+    ).toBeVisible();
+    await expect(footer.locator("[data-workbench-held]")).toHaveCount(0);
+    await expect(footer.getByText("1 listings, 1 items, 59p total", { exact: true })).toBeVisible();
+    await row.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath("bulk-sell-unchecked-row.png") });
+  });
+});
