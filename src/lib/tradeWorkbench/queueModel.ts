@@ -772,7 +772,7 @@ export function planTotals(
   };
 }
 
-export interface ListBlockedInput {
+interface ListBlockedInput {
   reviewRequired: boolean;
   running: boolean;
   loggedIn: boolean;
@@ -790,7 +790,7 @@ export interface ListBlockedInput {
   unchangedCount: number;
 }
 
-export type ListBlockedReason =
+type ListBlockedReason =
   | { kind: "review-required" }
   | { kind: "running" }
   | { kind: "signed-out" }
