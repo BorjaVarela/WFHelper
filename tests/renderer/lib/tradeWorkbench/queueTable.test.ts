@@ -1,10 +1,14 @@
 import { get } from "svelte/store";
 import { describe, expect, it } from "vitest";
 
-import type { WorkbenchRowProgress } from "../../../../config/shared/tradeWorkbenchTypes.js";
+import type {
+  WorkbenchRowProgress,
+  WorkbenchRunProgress,
+} from "../../../../config/shared/tradeWorkbenchTypes.js";
 import { tr } from "../../../../src/lib/i18n.js";
 import type { WorkbenchQueueRow } from "../../../../src/lib/tradeWorkbench/queueModel.js";
 import {
+  activeRunRows,
   applyFrozenOrder,
   attentionSnapshot,
   queueRowStatusText,
@@ -249,6 +253,32 @@ describe("applyFrozenOrder", () => {
   });
 });
 
+describe("activeRunRows", () => {
+  const run: WorkbenchRunProgress = {
+    planId: "plan",
+    startedAt: 1,
+    rows: [
+      { rowId: "r0", itemName: "First item", status: "done" },
+      { rowId: "r1", itemName: "Second item", status: "in-flight" },
+    ],
+  };
+
+  it("returns an empty map for missing or finished runs", () => {
+    expect(activeRunRows(undefined)).toEqual(new Map());
+    expect(activeRunRows(null)).toEqual(new Map());
+    expect(activeRunRows({ ...run, finishedAt: 2 })).toEqual(new Map());
+  });
+
+  it("keys an unfinished run's rows by row ID", () => {
+    expect(activeRunRows(run)).toEqual(
+      new Map([
+        ["r0", run.rows[0]],
+        ["r1", run.rows[1]],
+      ]),
+    );
+  });
+});
+
 describe("rowStatus and queueRowStatusText", () => {
   const cases: [WorkbenchQueueRow, QueueRowStatus, string][] = [
     [checking, { kind: "checking" }, "Checking price..."],
@@ -310,4 +340,28 @@ describe("rowStatus and queueRowStatusText", () => {
       expect(queueRowStatusText(expected, t)).toBe(label);
     },
   );
+
+  it("ignores progress for a different item with the same row ID", () => {
+    const queued = row("r0", { itemName: "New item" });
+    const progress: WorkbenchRowProgress = {
+      rowId: queued.rowId,
+      itemName: "Previous item",
+      status: "done",
+    };
+    const runRows = new Map([[progress.rowId, progress]]);
+
+    expect(rowStatus(queued, { ...ctx, runRows })).toEqual({ kind: "new", price: 61 });
+  });
+
+  it("shows the current queue status after a run finishes", () => {
+    const queued = row("r0", { existingOrder: order });
+    const runRows = activeRunRows({
+      planId: "plan",
+      startedAt: 1,
+      finishedAt: 2,
+      rows: [{ rowId: queued.rowId, itemName: queued.itemName, status: "done" }],
+    });
+
+    expect(rowStatus(queued, { ...ctx, runRows })).toEqual({ kind: "update", from: 59, to: 61 });
+  });
 });

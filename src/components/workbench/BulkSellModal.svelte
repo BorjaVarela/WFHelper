@@ -73,7 +73,11 @@
     type QueueListedFilter,
     type WorkbenchQueueRow as QueueRow,
   } from "../../lib/tradeWorkbench/queueModel.js";
-  import { attentionSnapshot, rowNeedsAttention } from "../../lib/tradeWorkbench/queueTable.js";
+  import {
+    activeRunRows,
+    attentionSnapshot,
+    rowNeedsAttention,
+  } from "../../lib/tradeWorkbench/queueTable.js";
   import {
     markQueueMarketFetched,
     readCachedQueuePricingSettings,
@@ -1292,7 +1296,7 @@
         {filteredRows}
         {selectFiltered}
         {pricingSettled}
-        runRows={new Map(run?.rows.map((row) => [row.rowId, row]))}
+        runRows={activeRunRows(run)}
         {ordersReady}
         inventorySafety={$inventorySafety}
         {t}

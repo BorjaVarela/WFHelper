@@ -1,4 +1,7 @@
-import type { WorkbenchRowProgress } from "../../../config/shared/tradeWorkbenchTypes.js";
+import type {
+  WorkbenchRowProgress,
+  WorkbenchRunProgress,
+} from "../../../config/shared/tradeWorkbenchTypes.js";
 import type { Translator } from "../i18n.js";
 import {
   effectivePrice,
@@ -84,20 +87,29 @@ export function attentionSnapshot(
   return new Set(rows.filter((row) => rowNeedsAttention(row, ctx)).map((row) => row.rowId));
 }
 
+export function activeRunRows(
+  run: WorkbenchRunProgress | null | undefined,
+): Map<string, WorkbenchRowProgress> {
+  if (!run || run.finishedAt != null) return new Map();
+  return new Map(run.rows.map((row) => [row.rowId, row]));
+}
+
 export function rowStatus(row: WorkbenchQueueRow, ctx: QueueTableContext): QueueRowStatus {
   const progress = ctx.runRows?.get(row.rowId);
-  switch (progress?.status) {
-    case "pending":
-      return { kind: "waiting" };
-    case "in-flight":
-      return { kind: "placing" };
-    case "done":
-      return { kind: "placed" };
-    case "failed":
-    case "blocked":
-      return { kind: "failed", error: progress.error ?? "" };
-    case "cancelled":
-      return { kind: "cancelled" };
+  if (progress?.itemName === row.itemName) {
+    switch (progress.status) {
+      case "pending":
+        return { kind: "waiting" };
+      case "in-flight":
+        return { kind: "placing" };
+      case "done":
+        return { kind: "placed" };
+      case "failed":
+      case "blocked":
+        return { kind: "failed", error: progress.error ?? "" };
+      case "cancelled":
+        return { kind: "cancelled" };
+    }
   }
 
   if (!row.selected) return { kind: "unticked" };
