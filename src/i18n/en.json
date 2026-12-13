@@ -2111,7 +2111,7 @@
   "workbench.damping.minBelowHint": "Only suggest a price drop when at least this many listings are cheaper than yours (0 turns this off).",
   "workbench.damping.outlierPercent": "Skip unusually low prices (%)",
   "workbench.damping.outlierPercentHint": "Skip prices more than this percentage below the median of the 10 cheapest listings (0 turns this off).",
-  "workbench.damping.reset": "Reset to defaults",
+  "workbench.damping.reset": "Reset guards",
   "workbench.damping.salesFloorPercent": "Hold if below 48h sales (%)",
   "workbench.damping.salesFloorPercentHint": "Hold suggested prices below this percentage of the 48h average sale price for confirmation (0 turns this off).",
   "workbench.damping.statusChanged": "Guards: changed",

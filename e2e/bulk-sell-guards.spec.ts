@@ -172,7 +172,7 @@ test.describe("Bulk sell price guards", () => {
     await advanced.click();
     await expect(guards).toBeHidden();
     await expect(status).toHaveText("Guards: changed");
-    await expect(reset).toHaveText("Reset to defaults");
+    await expect(reset).toHaveText("Reset guards");
     await bar.screenshot({ path: test.info().outputPath("bulk-sell-guards-changed.png") });
 
     await reset.click();
@@ -242,6 +242,36 @@ test.describe("Bulk sell price guards", () => {
   test("remembers strategy, offset and guard after reopening Bulk Sell and restarting Electron", async () => {
     if (!harness) throw new Error("Electron harness is missing");
     const dialog = page.getByRole("dialog", { name: "Bulk Sell" });
+    const bar = dialog.locator("[data-workbench-strategy]");
+    const strategy = bar.getByRole("combobox");
+    const advanced = bar.locator("[data-workbench-pricing-advanced]");
+    if ((await advanced.getAttribute("aria-expanded")) === "true") await advanced.click();
+    await expect(advanced).toHaveAttribute("aria-expanded", "false");
+
+    await strategy.selectOption("percent-offset");
+    const percentOffset = bar.getByLabel("Offset %");
+    await expect(percentOffset).toBeVisible();
+    const previousPercentOffset = await percentOffset.inputValue();
+    await percentOffset.fill("-5");
+    await bar.screenshot({ path: test.info().outputPath("bulk-sell-pricing-percent.png") });
+    await percentOffset.fill(previousPercentOffset);
+
+    await strategy.selectOption("bounded-cheapest-average");
+    await expect(bar.getByLabel("Average of cheapest")).toBeVisible();
+    await expect(bar.getByLabel("Above cheapest (%)")).toBeVisible();
+    await bar.screenshot({ path: test.info().outputPath("bulk-sell-pricing-bounded.png") });
+
+    await strategy.selectOption("target-margin");
+    await expect(bar.getByLabel("Cost (p)")).toBeVisible();
+    await expect(bar.getByLabel("Margin %")).toBeVisible();
+    await bar.screenshot({ path: test.info().outputPath("bulk-sell-pricing-margin.png") });
+
+    await strategy.selectOption("median-90d");
+    const medianOffset = bar.locator("[data-workbench-median-offset]");
+    await expect(medianOffset).toBeVisible();
+    await medianOffset.fill("-3");
+    await bar.screenshot({ path: test.info().outputPath("bulk-sell-pricing-median.png") });
+
     await dialog.locator("[data-workbench-strategy] select").selectOption({
       label: "48h average sale",
     });

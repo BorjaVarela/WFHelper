@@ -2091,7 +2091,7 @@
   "workbench.damping.minBelowHint": "Schlägt eine Preissenkung erst vor, wenn mindestens so viele Angebote günstiger sind als deins (0 schaltet die Prüfung aus).",
   "workbench.damping.outlierPercent": "Sehr niedrige Preise ignorieren (%)",
   "workbench.damping.outlierPercentHint": "Ignoriert Preise, die um mehr als diesen Prozentsatz unter dem Median der 10 günstigsten Angebote liegen (0 schaltet den Filter aus).",
-  "workbench.damping.reset": "Auf Standardwerte zurücksetzen",
+  "workbench.damping.reset": "Preisschutz zurücksetzen",
   "workbench.damping.salesFloorPercent": "Unter 48-Std.-Durchschnitt zurückhalten (%)",
   "workbench.damping.salesFloorPercentHint": "Liegt der Preisvorschlag unter diesem Anteil des durchschnittlichen Verkaufspreises der letzten 48 Stunden, musst du ihn bestätigen (0 schaltet die Prüfung aus).",
   "workbench.damping.statusChanged": "Preisschutz: geändert",

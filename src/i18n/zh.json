@@ -2091,7 +2091,7 @@
   "workbench.damping.minBelowHint": "只有当价格低于你的挂单数量达到此值时，才会建议降价（设为 0 可关闭）。",
   "workbench.damping.outlierPercent": "忽略异常低价（%）",
   "workbench.damping.outlierPercentHint": "忽略比最低的 10 个挂单的价格中位数低超过这一百分比的报价（设为 0 可关闭）。",
-  "workbench.damping.reset": "恢复默认设置",
+  "workbench.damping.reset": "重置价格保护",
   "workbench.damping.salesFloorPercent": "低于 48 小时成交均价时暂缓上架（%）",
   "workbench.damping.salesFloorPercentHint": "建议价低于过去 48 小时成交均价的这一比例时，需确认后才能上架（设为 0 可关闭）。",
   "workbench.damping.statusChanged": "价格保护：已更改",
