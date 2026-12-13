@@ -2,7 +2,8 @@
   import { onDestroy, onMount, tick, untrack } from "svelte";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
 
-  import WorkbenchQueueRow from "./WorkbenchQueueRow.svelte";
+  import WorkbenchQueueFilters from "./WorkbenchQueueFilters.svelte";
+  import WorkbenchQueueTable from "./WorkbenchQueueTable.svelte";
   import WorkbenchReview from "./WorkbenchReview.svelte";
   import ModalShell from "../ModalShell.svelte";
   import { parsedItems, wfmItems } from "../../stores/data.js";
@@ -1058,78 +1059,19 @@
         />
       {/if}
 
-      <div class="flex flex-wrap items-center gap-3">
-        <input
-          class="{FIELD_CLASS} w-56"
-          placeholder={t("workbench.filterPlaceholder")}
-          aria-label={t("workbench.filterPlaceholder")}
-          data-workbench-filter
-          bind:value={filter}
-        />
-        <input
-          class="{FIELD_CLASS} w-24 text-right"
-          type="number"
-          min="0"
-          placeholder={t("workbench.filter.minPlat")}
-          aria-label={t("workbench.filter.minPlat")}
-          data-workbench-min-plat
-          bind:value={minPlat}
-        />
-        <input
-          class="{FIELD_CLASS} w-24 text-right"
-          type="number"
-          min="0"
-          placeholder={t("workbench.filter.maxPlat")}
-          aria-label={t("workbench.filter.maxPlat")}
-          data-workbench-max-plat
-          bind:value={maxPlat}
-        />
-        <select
-          class="{FIELD_CLASS} w-44"
-          aria-label={t("workbench.filter.listedLabel")}
-          data-workbench-listed
-          bind:value={listedFilter}
-        >
-          <option value="all">{t("workbench.filter.listedAll")}</option>
-          <option value="unlisted">{t("workbench.filter.listedUnlisted")}</option>
-          <option value="listed">{t("workbench.filter.listedListed")}</option>
-        </select>
-        {#if noPriceHidden > 0}
-          <span class="text-xs text-warning" data-workbench-no-price-hidden={noPriceHidden}>
-            {t("workbench.filter.noPriceHidden", { count: noPriceHidden })}
-          </span>
-        {/if}
-      </div>
-
-      <div class="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          class="btn-secondary btn-sm"
-          disabled={filteredRows.length === 0}
-          data-workbench-select-all
-          onclick={() => selectFiltered(() => true)}
-        >
-          {t("common.selectMatching", { count: filteredRows.length })}
-        </button>
-        <button
-          type="button"
-          class="btn-secondary btn-sm"
-          disabled={selectedCount === 0}
-          data-workbench-select-none
-          onclick={clearSelection}
-        >
-          {t("common.selectNoneCount", { count: selectedCount })}
-        </button>
-        <button
-          type="button"
-          class="btn-secondary btn-sm"
-          disabled={filteredRows.length === 0}
-          data-workbench-select-invert
-          onclick={() => selectFiltered((row) => !row.selected)}
-        >
-          {t("common.selectInvert", { count: filteredRows.length })}
-        </button>
-      </div>
+      <WorkbenchQueueFilters
+        bind:filter
+        bind:minPlat
+        bind:maxPlat
+        bind:listedFilter
+        {FIELD_CLASS}
+        {t}
+        {noPriceHidden}
+        matchingCount={filteredRows.length}
+        {selectedCount}
+        {selectFiltered}
+        {clearSelection}
+      />
 
       <div class="flex flex-wrap items-center gap-3">
         {#if !marketBusy && remainingMarketCount > 0}
@@ -1312,39 +1254,25 @@
         </fieldset>
       </div>
 
-      {#if rows.length === 0}
-        <p class="py-6 text-center text-sm text-text-muted" data-workbench-empty>
-          {t("workbench.queueEmpty")}
-        </p>
-      {:else}
-        <div class="text-xs text-text-muted">
-          {queueSummary}
-        </div>
-        <div class="grid gap-1" data-workbench-queue>
-          {#each visibleRows as row (row.rowId)}
-            <WorkbenchQueueRow
-              {row}
-              {ordersReady}
-              canSetKeep={row.item.inventoryGroup === "full_sets"}
-              isLocked={$inventorySafety.locks.includes(rowSafetyKey(row))}
-              isSetKept={$inventorySafety.setKeep.includes(setRootOf(row.item.internalName))}
-              spareOverride={$inventorySafety.spares[rowSafetyKey(row)] ?? null}
-              {t}
-              onToggleSelect={toggleSelect}
-              onQuantity={changeQuantity}
-              onManualPrice={changeManualPrice}
-              onOverride={acknowledgeOverride}
-              {salesFloorPercent}
-              checkingPrice={checkingPriceIds.has(row.rowId)}
-              salesLoading={salesLoading(row)}
-              onconfirmsales={confirmSalesFloor}
-              onToggleLock={changeLock}
-              onToggleSetKeep={changeSetKeep}
-              onSpare={changeSpare}
-            />
-          {/each}
-        </div>
-      {/if}
+      <WorkbenchQueueTable
+        totalCount={rows.length}
+        {queueSummary}
+        {visibleRows}
+        {ordersReady}
+        inventorySafety={$inventorySafety}
+        {t}
+        {toggleSelect}
+        {changeQuantity}
+        {changeManualPrice}
+        {acknowledgeOverride}
+        {salesFloorPercent}
+        {checkingPriceIds}
+        {salesLoading}
+        {confirmSalesFloor}
+        {changeLock}
+        {changeSetKeep}
+        {changeSpare}
+      />
 
       {#if rejectedRows.length > 0}
         <div

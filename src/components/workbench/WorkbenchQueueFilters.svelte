@@ -1,0 +1,108 @@
+<script lang="ts">
+  import type { Translator } from "../../lib/i18n.js";
+  import type {
+    QueueListedFilter,
+    WorkbenchQueueRow as QueueRow,
+  } from "../../lib/tradeWorkbench/queueModel.js";
+
+  interface Props {
+    filter: string;
+    minPlat: number | null;
+    maxPlat: number | null;
+    listedFilter: QueueListedFilter;
+    FIELD_CLASS: string;
+    t: Translator;
+    noPriceHidden: number;
+    matchingCount: number;
+    selectedCount: number;
+    selectFiltered: (next: (row: QueueRow) => boolean) => void;
+    clearSelection: () => void;
+  }
+
+  let {
+    filter = $bindable(),
+    minPlat = $bindable(),
+    maxPlat = $bindable(),
+    listedFilter = $bindable(),
+    FIELD_CLASS,
+    t,
+    noPriceHidden,
+    matchingCount,
+    selectedCount,
+    selectFiltered,
+    clearSelection,
+  }: Props = $props();
+</script>
+
+<div class="flex flex-wrap items-center gap-3">
+  <input
+    class="{FIELD_CLASS} w-56"
+    placeholder={t("workbench.filterPlaceholder")}
+    aria-label={t("workbench.filterPlaceholder")}
+    data-workbench-filter
+    bind:value={filter}
+  />
+  <input
+    class="{FIELD_CLASS} w-24 text-right"
+    type="number"
+    min="0"
+    placeholder={t("workbench.filter.minPlat")}
+    aria-label={t("workbench.filter.minPlat")}
+    data-workbench-min-plat
+    bind:value={minPlat}
+  />
+  <input
+    class="{FIELD_CLASS} w-24 text-right"
+    type="number"
+    min="0"
+    placeholder={t("workbench.filter.maxPlat")}
+    aria-label={t("workbench.filter.maxPlat")}
+    data-workbench-max-plat
+    bind:value={maxPlat}
+  />
+  <select
+    class="{FIELD_CLASS} w-44"
+    aria-label={t("workbench.filter.listedLabel")}
+    data-workbench-listed
+    bind:value={listedFilter}
+  >
+    <option value="all">{t("workbench.filter.listedAll")}</option>
+    <option value="unlisted">{t("workbench.filter.listedUnlisted")}</option>
+    <option value="listed">{t("workbench.filter.listedListed")}</option>
+  </select>
+  {#if noPriceHidden > 0}
+    <span class="text-xs text-warning" data-workbench-no-price-hidden={noPriceHidden}>
+      {t("workbench.filter.noPriceHidden", { count: noPriceHidden })}
+    </span>
+  {/if}
+</div>
+
+<div class="flex flex-wrap items-center gap-2">
+  <button
+    type="button"
+    class="btn-secondary btn-sm"
+    disabled={matchingCount === 0}
+    data-workbench-select-all
+    onclick={() => selectFiltered(() => true)}
+  >
+    {t("common.selectMatching", { count: matchingCount })}
+  </button>
+  <button
+    type="button"
+    class="btn-secondary btn-sm"
+    disabled={selectedCount === 0}
+    data-workbench-select-none
+    onclick={clearSelection}
+  >
+    {t("common.selectNoneCount", { count: selectedCount })}
+  </button>
+  <button
+    type="button"
+    class="btn-secondary btn-sm"
+    disabled={matchingCount === 0}
+    data-workbench-select-invert
+    onclick={() => selectFiltered((row) => !row.selected)}
+  >
+    {t("common.selectInvert", { count: matchingCount })}
+  </button>
+</div>
