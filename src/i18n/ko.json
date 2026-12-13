@@ -1983,7 +1983,7 @@
   "workbench.strategy.cheapest-minus-one": "최저가 - 1플",
   "workbench.strategy.percent-offset": "비율 조정",
   "workbench.strategy.bounded-cheapest-average": "최저가 평균(범위 제한)",
-  "workbench.strategy.median-48h": "48시간 평균",
+  "workbench.strategy.median-48h": "48시간 중앙값",
   "workbench.strategy.median-90d": "90일 중앙값",
   "workbench.strategy.target-margin": "목표 마진",
   "workbench.strategy.manual": "행별 수동 입력",

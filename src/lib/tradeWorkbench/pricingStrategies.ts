@@ -54,12 +54,12 @@ export type WorkbenchStrategyId =
 export type MedianStrategyId = "median-48h" | "median-90d";
 
 export const WORKBENCH_STRATEGY_IDS: readonly WorkbenchStrategyId[] = [
+  "median-48h",
+  "median-90d",
   "match-cheapest",
   "cheapest-minus-one",
   "percent-offset",
   "bounded-cheapest-average",
-  "median-48h",
-  "median-90d",
   "target-margin",
   "manual",
 ];

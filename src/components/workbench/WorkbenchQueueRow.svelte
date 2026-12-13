@@ -21,6 +21,8 @@
     onQuantity: (row: WorkbenchQueueRow, quantity: number) => void;
     onManualPrice: (row: WorkbenchQueueRow, price: number | null) => void;
     onOverride: (row: WorkbenchQueueRow) => void;
+    salesFloorPercent: number;
+    onconfirmsales: (row: WorkbenchQueueRow, checked: boolean) => void;
     onToggleLock: (row: WorkbenchQueueRow) => void;
     onToggleSetKeep: (row: WorkbenchQueueRow) => void;
     onSpare: (row: WorkbenchQueueRow, spare: number | null) => void;
@@ -37,6 +39,7 @@
     onQuantity,
     onManualPrice,
     onOverride,
+    salesFloorPercent,
     onToggleLock,
     onToggleSetKeep,
     onSpare,
@@ -46,6 +49,7 @@
     "no-listing-data": "workbench.warning.no-listing-data",
     "low-liquidity": "workbench.warning.low-liquidity",
     "no-price": "workbench.warning.no-price",
+    "below-sales": "workbench.warning.below-sales",
     "override-needed": "workbench.warning.override-needed",
     "fully-protected": "workbench.warning.fully-protected",
   };
@@ -55,7 +59,7 @@
     "max-drop": "workbench.damping.max-drop",
   };
 
-  const warnings = $derived(rowWarnings(row));
+  const warnings = $derived(rowWarnings(row, salesFloorPercent));
   const needsOverride = $derived(rowNeedsOverride(row));
   const price = $derived(effectivePrice(row));
 

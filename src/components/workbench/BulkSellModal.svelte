@@ -32,6 +32,7 @@
   import { workbenchMedianLoader } from "../../lib/tradeWorkbench/medianReference.js";
   import {
     acknowledgeRowOverride,
+    acknowledgeSalesFloor,
     applyStrategy,
     attachExistingOrders,
     attachMarketData,
@@ -39,7 +40,10 @@
     buildPlanFromRows,
     buildSelectedQueueRows,
     captureSafetySnapshot,
+    clearSalesFloorAcknowledgement,
+    DEFAULT_SALES_FLOOR_PERCENT,
     filterQueueRows,
+    heldSelectedRows,
     loadQueueMarketData,
     mergeQueueRows,
     planTotals,
@@ -144,9 +148,11 @@
   let marketTotal = $state(0);
   let marketFailedRowIds = $state<readonly string[]>([]);
   let marketAbort = false;
+  let destroyed = false;
   let reviewReport = $state<WorkbenchReviewReport | null>(null);
   let reviewBusy = $state(false);
   let preview = $state<WorkbenchPlanValidation | null>(null);
+  let previewHeldCount = $state(0);
   let lastError = $state<string | null>(null);
   let loggedIn = $state(true);
   let showLegend = $state(false);
@@ -167,16 +173,20 @@
   // Per row the newest apply wins, so a slow median load never overwrites a later one.
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   const rowApplyTokens = new Map<string, number>();
+  // Sales references stay relevant across strategy changes.
+  const salesLoadTokens = new Map<string, number>();
   let applyCounter = 0;
   let dampMinBelow = $state(DEFAULT_DAMPING_RULE.minListingsBelow);
   let dampMaxPercent = $state(DEFAULT_DAMPING_RULE.maxDropPercent);
   let dampMaxPlat = $state(DEFAULT_DAMPING_RULE.maxDropPlat);
+  let outlierPercent = $state(DEFAULT_DAMPING_RULE.outlierPercent);
+  let salesFloorPercent = $state(DEFAULT_SALES_FLOOR_PERCENT);
 
   const dampingRule = $derived({
     minListingsBelow: dampMinBelow,
     maxDropPercent: dampMaxPercent,
     maxDropPlat: dampMaxPlat,
-    outlierPercent: DEFAULT_DAMPING_RULE.outlierPercent,
+    outlierPercent,
   });
 
   const queueFilter = $derived({
@@ -189,7 +199,8 @@
   const noPriceHidden = $derived(unpricedHiddenCount(rows, queueFilter));
   const selectedCount = $derived(rows.filter((row) => row.selected).length);
 
-  const totals = $derived(planTotals(rows));
+  const totals = $derived(planTotals(rows, salesFloorPercent));
+  const heldCount = $derived(heldSelectedRows(rows, salesFloorPercent).length);
   const previewFailures = $derived(
     (preview?.rows ?? [])
       .filter((row) => !row.ok)
@@ -290,6 +301,7 @@
     ).map((row) => attachMarketData(row, null, null, myOrders));
     rows = mergeQueueRows(restoredRows, built);
     queueBuilt = true;
+    void loadSalesMedians(rows.filter((row) => row.sellBook));
   }
 
   /** Recompute verdicts against the live safety settings, keeping edits. */
@@ -340,12 +352,12 @@
       });
       marketFailedRowIds = summary.failedRowIds;
       const config = strategyConfig();
+      const ids = new Set(targets.map((target) => target.rowId));
+      if (config.id !== "median-48h" || marketAbort) {
+        void loadSalesMedians(rows.filter((row) => ids.has(row.rowId) && row.sellBook));
+      }
       if (isMedianStrategy(config.id) && !marketAbort) {
-        await applyConfigToRows(
-          config,
-          new Set(targets.map((target) => target.rowId)),
-          () => marketAbort,
-        );
+        await applyConfigToRows(config, ids, () => marketAbort);
       }
     } finally {
       marketBusy = false;
@@ -358,12 +370,29 @@
 
   onDestroy(() => {
     marketAbort = true;
+    destroyed = true;
   });
 
-  function claimRows(rowIds: Iterable<string>): number {
+  function claimRows(rowIds: Iterable<string>, tokens = rowApplyTokens): number {
     const token = ++applyCounter;
-    for (const rowId of rowIds) rowApplyTokens.set(rowId, token);
+    for (const rowId of rowIds) tokens.set(rowId, token);
     return token;
+  }
+
+  async function loadSalesMedians(targets: QueueRow[], isCancelled?: () => boolean): Promise<void> {
+    if (!targets.length) return;
+    const token = claimRows(
+      targets.map((row) => row.rowId),
+      salesLoadTokens,
+    );
+    const stopped = () => destroyed || isCancelled?.() === true;
+    await workbenchMedianLoader.load("median-48h", targets, stopped);
+    if (stopped()) return;
+    rows = rows.map((row) =>
+      salesLoadTokens.get(row.rowId) === token
+        ? { ...row, salesMedian48h: workbenchMedianLoader.peek("median-48h", row)?.median ?? null }
+        : row,
+    );
   }
 
   async function applyConfigToRows(
@@ -375,11 +404,9 @@
     if (isMedianStrategy(config.id)) {
       medianLoads += 1;
       try {
-        await workbenchMedianLoader.load(
-          config.id,
-          rows.filter((row) => rowIds.has(row.rowId) && row.sellBook),
-          isCancelled,
-        );
+        const targets = rows.filter((row) => rowIds.has(row.rowId) && row.sellBook);
+        if (config.id === "median-48h") await loadSalesMedians(targets, isCancelled);
+        else await workbenchMedianLoader.load(config.id, targets, isCancelled);
       } finally {
         medianLoads -= 1;
       }
@@ -425,6 +452,12 @@
     replaceRow({ ...row, manualPrice: price != null && price >= 1 ? Math.round(price) : null });
   }
 
+  function confirmSalesFloor(row: QueueRow, checked: boolean): void {
+    replaceRow(
+      checked ? acknowledgeSalesFloor(row, salesFloorPercent) : clearSalesFloorAcknowledgement(row),
+    );
+  }
+
   function acknowledgeOverride(row: QueueRow): void {
     if (row.overrideAcknowledged) {
       replaceRow({ ...row, overrideAcknowledged: false, overrideAcknowledgedAt: null });
@@ -454,7 +487,8 @@
     preview = null;
     const token = ++previewToken;
     const now = Date.now();
-    const { plan, overCap } = buildPlanFromRows(rows, now, myOrders);
+    const { plan, overCap } = buildPlanFromRows(rows, now, myOrders, salesFloorPercent);
+    const held = heldCount;
     if (overCap) {
       lastError = t("workbench.error.overCap", { cap: WORKBENCH_MAX_ROWS_PER_RUN });
       return;
@@ -468,14 +502,18 @@
     void invoke("workbenchPreviewPlan", plan, snapshot).then((result) => {
       if (token !== previewToken) return;
       if ("error" in result && typeof result.error === "string") lastError = result.error;
-      else preview = result as WorkbenchPlanValidation;
+      else {
+        preview = result as WorkbenchPlanValidation;
+        previewHeldCount = held;
+      }
     });
   }
 
   async function executePlan(): Promise<void> {
     lastError = null;
     const now = Date.now();
-    const { plan, overCap } = buildPlanFromRows(rows, now, myOrders);
+    const { plan, overCap } = buildPlanFromRows(rows, now, myOrders, salesFloorPercent);
+    const held = heldCount;
     if (plan.rows.length === 0 || overCap) {
       lastError = overCap
         ? t("workbench.error.overCap", { cap: WORKBENCH_MAX_ROWS_PER_RUN })
@@ -496,6 +534,7 @@
           min: Math.min(...prices),
           max: Math.max(...prices),
         }),
+        ...(held > 0 ? [t("workbench.execute.heldRows", { count: held })] : []),
         ...plan.rows.slice(0, CONFIRM_ROW_PREVIEW).map((row) =>
           t("workbench.execute.confirmRow", {
             item: row.itemName,
@@ -525,7 +564,10 @@
     setWorkbenchState(result.state);
     if (!result.started) {
       lastError = result.error ?? t("workbench.error.notStarted");
-      if (result.validation) preview = result.validation;
+      if (result.validation) {
+        preview = result.validation;
+        previewHeldCount = held;
+      }
     }
   }
 
@@ -946,6 +988,26 @@
             {t("workbench.damping.maxDropPlat")}
             <input class="{FIELD_CLASS} w-20" type="number" min="1" bind:value={dampMaxPlat} />
           </label>
+          <label class={LABEL_CLASS} title={t("workbench.damping.outlierPercentHint")}>
+            {t("workbench.damping.outlierPercent")}
+            <input
+              class="{FIELD_CLASS} w-20"
+              type="number"
+              min="0"
+              max="99"
+              bind:value={outlierPercent}
+            />
+          </label>
+          <label class={LABEL_CLASS} title={t("workbench.damping.salesFloorPercentHint")}>
+            {t("workbench.damping.salesFloorPercent")}
+            <input
+              class="{FIELD_CLASS} w-20"
+              type="number"
+              min="0"
+              max="100"
+              bind:value={salesFloorPercent}
+            />
+          </label>
         </fieldset>
       </div>
 
@@ -974,6 +1036,8 @@
               onQuantity={changeQuantity}
               onManualPrice={changeManualPrice}
               onOverride={acknowledgeOverride}
+              {salesFloorPercent}
+              onconfirmsales={confirmSalesFloor}
               onToggleLock={changeLock}
               onToggleSetKeep={changeSetKeep}
               onSpare={changeSpare}
@@ -1047,6 +1111,11 @@
           platinum: totals.platinum,
         })}
       </span>
+      {#if heldCount > 0}
+        <span class="text-sm text-warning" data-workbench-held>
+          {t("workbench.execute.heldRows", { count: heldCount })}
+        </span>
+      {/if}
       {#if totals.rows > WORKBENCH_MAX_ROWS_PER_RUN}
         <span class="text-sm text-warning">
           {t("workbench.error.overCap", { cap: WORKBENCH_MAX_ROWS_PER_RUN })}
@@ -1066,6 +1135,9 @@
             units: preview.totalUnits,
             platinum: preview.totalPlatinum,
           })}
+          {#if previewHeldCount > 0}
+            · {t("workbench.execute.heldRows", { count: previewHeldCount })}
+          {/if}
           {#if !preview.ok}
             {preview.planError
               ? t(PLAN_ERROR_KEYS[preview.planError])

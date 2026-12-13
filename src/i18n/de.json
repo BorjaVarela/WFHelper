@@ -2020,7 +2020,7 @@
   "workbench.strategy.cheapest-minus-one": "Günstigster minus 1p",
   "workbench.strategy.percent-offset": "Prozent-Abschlag",
   "workbench.strategy.bounded-cheapest-average": "Begrenzter Durchschnitt der Günstigsten",
-  "workbench.strategy.median-48h": "48h-Durchschnitt",
+  "workbench.strategy.median-48h": "48h-Median",
   "workbench.strategy.median-90d": "90-Tage-Median",
   "workbench.strategy.target-margin": "Zielmarge",
   "workbench.strategy.manual": "Manuell pro Zeile",
