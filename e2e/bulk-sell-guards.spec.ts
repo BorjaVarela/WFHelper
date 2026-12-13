@@ -156,7 +156,7 @@ test.describe("Bulk sell price guards", () => {
     await bar.screenshot({ path: test.info().outputPath("bulk-sell-pricing-advanced.png") });
     await page.screenshot({ path: test.info().outputPath("bulk-sell-advanced-window.png") });
     await strategy.selectOption("match-cheapest");
-    await expect(row.getByText(/^60p \(\d+%\)/)).toBeVisible();
+    await expect(row.locator("[data-workbench-price]")).toHaveAttribute("placeholder", "60");
     await expect(held).toBeVisible();
     await expect(status).toHaveText("Guards: default");
 
@@ -170,7 +170,7 @@ test.describe("Bulk sell price guards", () => {
     await dropPlat.fill("20");
     await outlier.fill("0");
     await floor.fill("0");
-    await expect(row.getByText(/^1p \(\d+%\)/)).toBeVisible();
+    await expect(row.locator("[data-workbench-price]")).toHaveAttribute("placeholder", "1");
     await expect(held).toHaveCount(0);
     await advanced.click();
     await expect(guards).toBeHidden();
@@ -182,7 +182,7 @@ test.describe("Bulk sell price guards", () => {
     await expect(status).toHaveText("Guards: default");
     await expect(reset).toHaveCount(0);
     await expect(strategy).toHaveValue("match-cheapest");
-    await expect(row.getByText(/^60p \(\d+%\)/)).toBeVisible();
+    await expect(row.locator("[data-workbench-price]")).toHaveAttribute("placeholder", "60");
     await expect(held).toBeVisible();
     await openGuards(page);
     await expect(depth).toHaveValue("3");
@@ -192,7 +192,7 @@ test.describe("Bulk sell price guards", () => {
     await expect(floor).toHaveValue("60");
     await advanced.click();
     await strategy.selectOption("cheapest-minus-one");
-    await expect(row.getByText(/^59p \(\d+%\)/)).toBeVisible();
+    await expect(row.locator("[data-workbench-price]")).toHaveAttribute("placeholder", "59");
   });
 
   test("confirming the price adds the held row to totals", async () => {
