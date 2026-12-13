@@ -8,6 +8,9 @@ import type { Translator } from "../i18n.js";
 import type { WorkbenchQueueRow } from "./queueModel.js";
 
 export function runErrorText(row: WorkbenchRowProgress, t: Translator): string {
+  if (row.status === "blocked" && row.errorCode == null) {
+    return t("workbench.runError.not-sent", { item: row.itemName });
+  }
   const code = row.errorCode === "journal" ? "other" : (row.errorCode ?? "other");
   return t(`workbench.runError.${code}`, { item: row.itemName });
 }
@@ -34,15 +37,17 @@ export function untickPlacedRows<T extends Pick<WorkbenchQueueRow, "rowId" | "se
 }
 
 export function summarizeRun(run: WorkbenchRunProgress) {
-  const counts = { placed: 0, failed: 0, cancelled: 0, pending: 0 };
+  const counts = { placed: 0, failed: 0, notSent: 0, cancelled: 0, pending: 0 };
   for (const { status } of run.rows) {
     switch (status) {
       case "done":
         counts.placed++;
         break;
       case "failed":
-      case "blocked":
         counts.failed++;
+        break;
+      case "blocked":
+        counts.notSent++;
         break;
       case "cancelled":
         counts.cancelled++;

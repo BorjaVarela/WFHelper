@@ -216,10 +216,11 @@
         "zero-qty",
         "protected",
         "cancelled",
+        "not-sent",
         "stale",
       ].includes(status.kind)}>{queueRowStatusText(status, t)}</span
     >
-    {#if status.kind === "failed"}
+    {#if status.kind === "failed" || status.kind === "not-sent"}
       {@const detail = runErrorText(status.progress, t)}
       <div class="line-clamp-2 max-w-56 text-xs text-text-muted" title={detail}>{detail}</div>
     {/if}

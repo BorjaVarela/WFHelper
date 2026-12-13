@@ -42,6 +42,16 @@ describe("runErrorText", () => {
     );
   });
 
+  it("explains why a blocked row was not sent while preserving a specific error", () => {
+    const blocked = { rowId: row.rowId, itemName: row.itemName, status: "blocked" } as const;
+    expect(runErrorText(blocked, get(tr))).toBe(
+      "Not sent: the run stopped before Bronco Prime Receiver.",
+    );
+    expect(runErrorText({ ...blocked, errorCode: "rejected" }, get(tr))).toBe(
+      "warframe.market didn't accept the order for Bronco Prime Receiver.",
+    );
+  });
+
   it.each([undefined, "journal", "other"] as const)("hides raw details for %s", (errorCode) => {
     expect(runErrorText(errorCode ? { ...row, errorCode } : row, get(tr))).toBe(
       "Something went wrong listing Bronco Prime Receiver.",
@@ -106,10 +116,11 @@ describe("untickPlacedRows", () => {
 });
 
 describe("summarizeRun", () => {
-  it("counts blocked as failed and in-flight as pending", () => {
+  it("counts blocked separately from failed and in-flight as pending", () => {
     expect(summarizeRun(run)).toStrictEqual({
       placed: 1,
-      failed: 2,
+      failed: 1,
+      notSent: 1,
       cancelled: 1,
       pending: 2,
       total: 6,

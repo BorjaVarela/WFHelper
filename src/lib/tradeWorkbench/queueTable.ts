@@ -46,6 +46,7 @@ export type QueueRowStatus =
   | { kind: "placing" }
   | { kind: "placed" }
   | { kind: "failed"; progress: WorkbenchRowProgress }
+  | { kind: "not-sent"; progress: WorkbenchRowProgress }
   | { kind: "cancelled" }
   | { kind: "unticked" }
   | { kind: "checking" }
@@ -64,6 +65,7 @@ const statusRank: Record<QueueRowStatus["kind"], number> = {
   placing: 1,
   placed: 2,
   failed: 3,
+  "not-sent": 3,
   cancelled: 4,
   unticked: 5,
   checking: 6,
@@ -124,8 +126,9 @@ export function rowStatus(row: WorkbenchQueueRow, ctx: QueueTableContext): Queue
       case "done":
         return { kind: "placed" };
       case "failed":
-      case "blocked":
         return { kind: "failed", progress };
+      case "blocked":
+        return { kind: "not-sent", progress };
       case "cancelled":
         return { kind: "cancelled" };
     }

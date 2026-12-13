@@ -301,17 +301,20 @@ describe("activeRunRows", () => {
     expect([...activeRunRows({ ...run, finishedAt: 2 }, true).keys()]).toEqual(["r0"]);
   });
 
-  it.each(["failed", "blocked"] as const)("keeps %s visible until dismissal", (status) => {
-    const failure: WorkbenchRowProgress = {
+  it.each([
+    ["failed", "failed"],
+    ["blocked", "not-sent"],
+  ] as const)("keeps %s visible until dismissal", (status, kind) => {
+    const progress: WorkbenchRowProgress = {
       ...run.rows[1],
       status,
       errorCode: "network",
     };
-    const finished = { ...run, finishedAt: 2, rows: [failure] };
-    const queued = row(failure.rowId, { itemName: failure.itemName });
+    const finished = { ...run, finishedAt: 2, rows: [progress] };
+    const queued = row(progress.rowId, { itemName: progress.itemName });
     expect(rowStatus(queued, { ...ctx, runRows: activeRunRows(finished, true) })).toEqual({
-      kind: "failed",
-      progress: failure,
+      kind,
+      progress,
     });
     expect(rowStatus(queued, { ...ctx, runRows: activeRunRows(finished, false) })).toEqual({
       kind: "new",
@@ -418,7 +421,10 @@ describe("rowStatus and queueRowStatusText", () => {
     },
   );
 
-  it.each(["failed", "blocked"] as const)("shows a short label for %s status", (status) => {
+  it.each([
+    ["failed", "failed", "Failed"],
+    ["blocked", "not-sent", "Not sent"],
+  ] as const)("shows a short label for %s status", (status, kind, label) => {
     const progress: WorkbenchRowProgress = {
       rowId: suggestedUpdate.rowId,
       itemName: suggestedUpdate.itemName,
@@ -428,8 +434,8 @@ describe("rowStatus and queueRowStatusText", () => {
     };
     const runRows = new Map([[progress.rowId, progress]]);
     const result = rowStatus(suggestedUpdate, { ...staleContext, runRows });
-    expect(result).toEqual({ kind: "failed", progress });
-    expect(queueRowStatusText(result, t)).toBe("Failed");
+    expect(result).toEqual({ kind, progress });
+    expect(queueRowStatusText(result, t)).toBe(label);
   });
 
   it("ignores progress for a different item with the same row ID", () => {

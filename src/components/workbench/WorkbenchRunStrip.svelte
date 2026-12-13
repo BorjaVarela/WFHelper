@@ -29,7 +29,7 @@
 
   const sent = $derived(summary.placed + summary.failed + summary.cancelled);
   const counts = $derived.by(() => {
-    const { placed, failed, cancelled } = summary;
+    const { placed, failed, notSent, cancelled } = summary;
     const parts = [
       t(placed === 1 ? "workbench.run.placedOne" : "workbench.run.placedOther", { count: placed }),
     ];
@@ -37,6 +37,13 @@
       parts.push(
         t(failed === 1 ? "workbench.run.failedOne" : "workbench.run.failedOther", {
           count: failed,
+        }),
+      );
+    }
+    if (notSent) {
+      parts.push(
+        t(notSent === 1 ? "workbench.run.notSentOne" : "workbench.run.notSentOther", {
+          count: notSent,
         }),
       );
     }
@@ -54,7 +61,7 @@
       ? t(STOP_REASON_KEYS[summary.stopReason])
       : "",
   );
-  const failures = $derived(
+  const rowsWithDetails = $derived(
     run.rows.filter((row) => row.status === "failed" || row.status === "blocked"),
   );
 </script>
@@ -111,16 +118,21 @@
         onclick={onDismiss}>{t("common.dismiss")}</button
       >
     </div>
-    {#if summary.failed || summary.cancelled}
+    {#if summary.failed || summary.notSent || summary.cancelled}
       <div class="text-text-secondary">{t("workbench.run.retry")}</div>
-      {#each failures.slice(0, 3) as row (row.rowId)}
-        <div class="text-xs text-danger" data-workbench-run-failure={row.rowId}>
+      {#each rowsWithDetails.slice(0, 3) as row (row.rowId)}
+        <div
+          class="text-xs"
+          class:text-danger={row.status === "failed"}
+          class:text-text-muted={row.status === "blocked"}
+          data-workbench-run-failure={row.rowId}
+        >
           {runErrorText(row, t)}
         </div>
       {/each}
-      {#if failures.length > 3}
+      {#if rowsWithDetails.length > 3}
         <div class="text-xs text-text-muted">
-          {t("common.moreCount", { count: failures.length - 3 })}
+          {t("common.moreCount", { count: rowsWithDetails.length - 3 })}
         </div>
       {/if}
     {/if}
