@@ -106,9 +106,14 @@ export function activeRunRows(
   const rows = new Map<string, RunRow>();
   if (!run || (run.finishedAt != null && !showResults)) return rows;
   for (const row of run.rows) {
-    if (run.finishedAt == null || row.status === "failed" || row.status === "blocked") {
+    if (
+      run.finishedAt == null ||
+      row.status === "failed" ||
+      row.status === "blocked" ||
+      row.status === "cancelled"
+    ) {
       rows.set(row.rowId, row);
-    } else if (row.status === "done" || row.status === "cancelled") {
+    } else if (row.status === "done") {
       rows.set(row.rowId, { ...row, untickedOnly: true });
     }
   }

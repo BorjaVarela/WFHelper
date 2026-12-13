@@ -322,22 +322,39 @@ describe("activeRunRows", () => {
     });
   });
 
-  it.each([
-    ["done", "placed"],
-    ["cancelled", "cancelled"],
-  ] as const)("shows %s only on the matching unticked row after completion", (status, kind) => {
-    const result = { ...run.rows[0], status };
+  it("shows placed only on the matching unticked row after completion", () => {
+    const result = run.rows[0];
     const queued = row(result.rowId, { itemName: result.itemName, selected: false });
     const running = { ...run, rows: [result, run.rows[1]] };
     const finished = { ...running, finishedAt: 2 };
     const shown = { ...ctx, runRows: activeRunRows(finished, true) };
     const ticked = { ...queued, selected: true };
-    expect(rowStatus(ticked, { ...ctx, runRows: activeRunRows(running, false) })).toEqual({ kind });
-    expect(rowStatus(queued, shown)).toEqual({ kind });
+    expect(rowStatus(ticked, { ...ctx, runRows: activeRunRows(running, false) })).toEqual({
+      kind: "placed",
+    });
+    expect(rowStatus(queued, shown)).toEqual({ kind: "placed" });
     expect(rowStatus(ticked, shown)).toEqual({ kind: "new", price: 61 });
     expect(rowStatus({ ...queued, itemName: "Replacement" }, shown)).toEqual({ kind: "unticked" });
     expect(rowStatus(queued, { ...ctx, runRows: activeRunRows(finished, false) })).toEqual({
       kind: "unticked",
+    });
+  });
+
+  it("keeps a matching ticked row cancelled until results are dismissed", () => {
+    const result = { ...run.rows[0], status: "cancelled" as const };
+    const queued = row(result.rowId, { itemName: result.itemName, selected: true });
+    const finished = { ...run, finishedAt: 2, rows: [result] };
+    const shown = { ...ctx, runRows: activeRunRows(finished, true) };
+
+    expect(rowStatus(queued, shown)).toEqual({ kind: "cancelled" });
+    expect(rowStatus({ ...queued, selected: false }, shown)).toEqual({ kind: "cancelled" });
+    expect(rowStatus({ ...queued, itemName: "Replacement" }, shown)).toEqual({
+      kind: "new",
+      price: 61,
+    });
+    expect(rowStatus(queued, { ...ctx, runRows: activeRunRows(finished, false) })).toEqual({
+      kind: "new",
+      price: 61,
     });
   });
 });
