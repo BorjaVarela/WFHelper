@@ -1,6 +1,8 @@
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,6 +12,15 @@ const h = vi.hoisted(() => ({
   info: vi.fn(),
   cache: vi.fn(),
   nativeScan: vi.fn(async () => ({ authz: null as string | null, reason: "process-not-found" })),
+  getInventory: vi.fn<
+    (
+      url: string,
+      options: unknown,
+      onResponse: (response: Readable & { statusCode: number }) => void,
+    ) => EventEmitter
+  >(() => {
+    throw new Error("unexpected fetch");
+  }),
   spawn: vi.fn(),
 }));
 
@@ -25,14 +36,11 @@ vi.mock("../../services/codexProfile", () => ({
   getCachedAuthz: () => ({ authz: null }),
   cacheAuthz: h.cache,
   noteAuthz: vi.fn(),
+  noteInventorySnapshot: vi.fn(),
   invalidateCachedAuthz: vi.fn(),
 }));
 vi.mock("node:https", () => ({
-  default: {
-    get: vi.fn(() => {
-      throw new Error("unexpected fetch");
-    }),
-  },
+  default: { get: h.getInventory },
 }));
 vi.mock("../../services/warframeStatus", () => ({
   getWarframeProcessState: () => h.running,
@@ -50,6 +58,15 @@ let runner: Runner;
 function loggedWaiting(): number {
   return h.info.mock.calls.filter(([line]) => String(line).startsWith("Warframe is not running"))
     .length;
+}
+
+function deferScan(): (result: Awaited<ReturnType<typeof h.nativeScan>>) => void {
+  let finish!: (result: Awaited<ReturnType<typeof h.nativeScan>>) => void;
+  const pending = new Promise<Awaited<ReturnType<typeof h.nativeScan>>>((resolve) => {
+    finish = resolve;
+  });
+  h.nativeScan.mockReturnValueOnce(pending);
+  return finish;
 }
 
 beforeEach(async () => {
@@ -126,19 +143,77 @@ it("bounds startup and repeat delays for future and stale mtimes", () => {
   expect(runner.nextHelperPollDelayMs(true, null, 9e9)).toBe(2_147_483_647);
 });
 
-it("discards a late scan after stopPolling without writing or rescheduling", async () => {
+it("finishes a pending manual run and writes inventory after stopPolling", async () => {
+  const finish = deferScan();
+  const inventory = '{"Items":[]}';
+  const inventoryPath = path.join(h.userData, "api-helper", "inventory.json");
+  h.getInventory.mockImplementationOnce((_url, _options, onResponse) => {
+    onResponse(Object.assign(Readable.from([Buffer.from(inventory)]), { statusCode: 200 }));
+    return Object.assign(new EventEmitter(), { setTimeout: vi.fn() });
+  });
+
+  try {
+    const run = runner.runOnce();
+    expect(h.nativeScan).toHaveBeenCalledOnce();
+    runner.stopPolling();
+    finish({ authz: "?test", reason: "ok" });
+
+    await expect(run).resolves.toBe(true);
+    expect(runner.getStatus()).toMatchObject({
+      running: false,
+      lastRunAt: Date.now(),
+      lastRunOk: true,
+    });
+    expect(fs.readFileSync(inventoryPath, "utf8")).toBe(inventory);
+  } finally {
+    h.getInventory.mockReset();
+    fs.rmSync(inventoryPath, { force: true });
+  }
+});
+
+it("keeps a restarted poller from overlapping the pending scan or notifying its old session", async () => {
   h.running = true;
-  let finish!: () => void;
-  h.nativeScan.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        finish = () => resolve({ authz: "late", reason: "ok" });
-      }),
-  );
+  const finish = deferScan();
   const notify = vi.fn();
   runner.startPolling(INTERVAL, notify);
   runner.stopPolling();
-  finish();
+  runner.startPolling(INTERVAL);
+  const scanCountWhilePending = h.nativeScan.mock.calls.length;
+
+  finish({ authz: null, reason: "process-not-found" });
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(scanCountWhilePending).toBe(1);
+  expect(notify).not.toHaveBeenCalled();
+});
+
+it("settles a late poll after stopPolling without notifying or rescheduling", async () => {
+  h.running = true;
+  const finish = deferScan();
+  const notify = vi.fn();
+  runner.startPolling(INTERVAL, notify);
+  runner.stopPolling();
+
+  finish({ authz: null, reason: "process-not-found" });
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(vi.getTimerCount()).toBe(0);
+  expect(notify).not.toHaveBeenCalled();
+  expect(runner.getStatus()).toMatchObject({
+    running: false,
+    lastRunAt: Date.now(),
+    lastRunOk: false,
+    lastRunReason: "game-not-running",
+  });
+});
+
+it("discards a late scan after cancelForQuit without writing or rescheduling", async () => {
+  h.running = true;
+  const finish = deferScan();
+  const notify = vi.fn();
+  runner.startPolling(INTERVAL, notify);
+  runner.cancelForQuit();
+  finish({ authz: "late", reason: "ok" });
   await vi.advanceTimersByTimeAsync(0);
   expect(h.cache).not.toHaveBeenCalled();
   expect(notify).not.toHaveBeenCalled();

@@ -25,6 +25,7 @@ let _pollTimer: ReturnType<typeof setTimeout> | null = null;
 let _startupTimer: ReturnType<typeof setTimeout> | null = null;
 let _loginRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let _pollingActive = false;
+let pollSession = 0;
 let generation = 0;
 let _running = false;
 let _lastRunAt: number | null = null;
@@ -375,7 +376,7 @@ export function startPolling(
 
   log.info("Inventory auth is read directly from game memory (no external helper).");
   _pollingActive = true;
-  const started = generation;
+  const session = pollSession;
 
   log.info(`Starting helper polling every ${(intervalMs / 60_000).toFixed(0)} min`);
 
@@ -384,7 +385,7 @@ export function startPolling(
   const initialDelay = initialHelperPollDelayMs(intervalMs, ageMs);
 
   const scheduleNext = () => {
-    if (started !== generation || !_pollingActive || _pollTimer) return;
+    if (session !== pollSession || !_pollingActive || _pollTimer) return;
     const delay = nextHelperPollDelayMs(_lastRunOk === true, _lastRunReason, intervalMs);
     if (delay < intervalMs && !_waitingForGame) {
       log.info(
@@ -401,7 +402,7 @@ export function startPolling(
   const runAndNotify = () => {
     _waitingForGame = false;
     void runOnce().then((ok) => {
-      if (started !== generation) return;
+      if (session !== pollSession) return;
       try {
         onRunComplete?.(ok);
       } catch (err) {
@@ -475,8 +476,7 @@ export function runAfterGameLogin(): void {
 }
 
 export function stopPolling(): void {
-  generation += 1;
-  _running = false;
+  pollSession += 1;
   _pollingActive = false;
   _runAndNotify = null;
   _waitingForGame = false;
@@ -492,6 +492,13 @@ export function stopPolling(): void {
     clearTimeout(_loginRetryTimer);
     _loginRetryTimer = null;
   }
+}
+
+/** Stop polling and discard late helper results during app quit. */
+export function cancelForQuit(): void {
+  stopPolling();
+  generation += 1;
+  _running = false;
 }
 
 function assertHttps(url: string): void {

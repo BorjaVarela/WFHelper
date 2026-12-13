@@ -961,7 +961,7 @@ app.on("before-quit", (event) => {
   // quit as a request to hide the window.
   markQuitting();
   inventoryIpc.stopInventoryWatcher();
-  apiHelperRunner.stopPolling();
+  apiHelperRunner.cancelForQuit();
   eeLogMonitor.stopWatching();
   missionRewardsIpc.stop();
   stopArbiVitusLink();
