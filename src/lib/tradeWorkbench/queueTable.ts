@@ -1,0 +1,187 @@
+import type { WorkbenchRowProgress } from "../../../config/shared/tradeWorkbenchTypes.js";
+import type { Translator } from "../i18n.js";
+import {
+  effectivePrice,
+  rowHeldBySalesFloor,
+  rowListedUnchanged,
+  rowNeedsOverride,
+  type WorkbenchQueueRow,
+} from "./queueModel.js";
+
+interface QueueTableContext {
+  salesFloorPercent: number;
+  ordersReady: boolean;
+  checkingPriceIds: ReadonlySet<string>;
+  runRows?: ReadonlyMap<string, WorkbenchRowProgress>;
+}
+
+export type QueueSortKey =
+  | "default"
+  | "item"
+  | "have"
+  | "quantity"
+  | "lowest"
+  | "median"
+  | "price"
+  | "status";
+
+export interface QueueSort {
+  key: QueueSortKey;
+  direction: "asc" | "desc";
+}
+
+export type QueueRowStatus =
+  | { kind: "waiting" }
+  | { kind: "placing" }
+  | { kind: "placed" }
+  | { kind: "failed"; error: string }
+  | { kind: "cancelled" }
+  | { kind: "unticked" }
+  | { kind: "checking" }
+  | { kind: "held" }
+  | { kind: "needs-ok" }
+  | { kind: "no-price" }
+  | { kind: "protected" }
+  | { kind: "zero-qty" }
+  | { kind: "unchanged" }
+  | { kind: "update"; from: number; to: number; quantity?: { from: number; to: number } }
+  | { kind: "new"; price: number };
+
+const statusRank: Record<QueueRowStatus["kind"], number> = {
+  waiting: 0,
+  placing: 1,
+  placed: 2,
+  failed: 3,
+  cancelled: 4,
+  unticked: 5,
+  checking: 6,
+  held: 7,
+  "needs-ok": 8,
+  "no-price": 9,
+  protected: 10,
+  "zero-qty": 11,
+  unchanged: 12,
+  update: 13,
+  new: 14,
+};
+
+// Missing prices sort ahead of overrides even when the row shows the override prompt.
+function attentionRank(row: WorkbenchQueueRow, ctx: QueueTableContext): number {
+  if (!row.selected || !(row.quantity > 0)) return 3;
+  if (rowHeldBySalesFloor(row, ctx.salesFloorPercent)) return 0;
+  if (effectivePrice(row) == null && !ctx.checkingPriceIds.has(row.rowId)) return 1;
+  return rowNeedsOverride(row) && !row.overrideAcknowledged ? 2 : 3;
+}
+
+export function rowNeedsAttention(row: WorkbenchQueueRow, ctx: QueueTableContext): boolean {
+  return attentionRank(row, ctx) < 3;
+}
+
+export function rowStatus(row: WorkbenchQueueRow, ctx: QueueTableContext): QueueRowStatus {
+  const progress = ctx.runRows?.get(row.rowId);
+  switch (progress?.status) {
+    case "pending":
+      return { kind: "waiting" };
+    case "in-flight":
+      return { kind: "placing" };
+    case "done":
+      return { kind: "placed" };
+    case "failed":
+    case "blocked":
+      return { kind: "failed", error: progress.error ?? "" };
+    case "cancelled":
+      return { kind: "cancelled" };
+  }
+
+  if (!row.selected) return { kind: "unticked" };
+  if (ctx.checkingPriceIds.has(row.rowId)) return { kind: "checking" };
+  if (row.quantity > 0 && rowHeldBySalesFloor(row, ctx.salesFloorPercent)) return { kind: "held" };
+  if (rowNeedsOverride(row) && !row.overrideAcknowledged) return { kind: "needs-ok" };
+  const price = effectivePrice(row);
+  if (price == null) return { kind: "no-price" };
+  if (row.quantity === 0) return { kind: row.verdict.safe === 0 ? "protected" : "zero-qty" };
+  if (rowListedUnchanged(row, ctx.ordersReady)) return { kind: "unchanged" };
+  const order = row.existingOrder;
+  if (!order) return { kind: "new", price };
+  const update: QueueRowStatus = { kind: "update", from: order.platinum, to: price };
+  if (order.quantity !== row.quantity) {
+    update.quantity = { from: order.quantity, to: row.quantity };
+  }
+  return update;
+}
+
+export function queueRowStatusText(status: QueueRowStatus, t: Translator): string {
+  if (status.kind === "checking") return t("workbench.row.checkingPrice");
+  if (status.kind === "unchanged") return t("workbench.row.listedUnchanged");
+  if (status.kind === "new") return t("workbench.status.new", { price: status.price });
+  if (status.kind === "update") {
+    const label =
+      status.from === status.to
+        ? t("workbench.row.listed", { price: status.from })
+        : t("workbench.status.update", { from: status.from, to: status.to });
+    return status.quantity
+      ? `${label} · ${t("workbench.row.listedQuantityChange", status.quantity)}`
+      : label;
+  }
+  return t(`workbench.status.${status.kind}`);
+}
+
+function columnValue(row: WorkbenchQueueRow, key: QueueSortKey, ctx: QueueTableContext) {
+  switch (key) {
+    case "item":
+      return row.item.displayName ?? row.itemName;
+    case "have":
+      return row.verdict.safe;
+    case "quantity":
+      return row.quantity;
+    case "lowest":
+      return row.market?.lowestSell ?? null;
+    case "median":
+      return row.salesMedian48h;
+    case "status":
+      return statusRank[rowStatus(row, ctx).kind];
+    case "default":
+    case "price":
+      return effectivePrice(row);
+  }
+}
+
+export function sortQueueRowIds(
+  rows: readonly WorkbenchQueueRow[],
+  sort: QueueSort,
+  ctx: QueueTableContext,
+): string[] {
+  const isDefault = sort.key === "default";
+  const direction = isDefault || sort.direction === "desc" ? -1 : 1;
+  const entries = rows.map((row) => ({
+    id: row.rowId,
+    rank: isDefault ? attentionRank(row, ctx) : 0,
+    value: columnValue(row, sort.key, ctx),
+  }));
+  entries.sort((a, b) => {
+    if (a.rank !== b.rank) return a.rank - b.rank;
+    if (a.value == null) return b.value == null ? 0 : 1;
+    if (b.value == null) return -1;
+    if (typeof a.value === "string" && typeof b.value === "string") {
+      return direction * a.value.localeCompare(b.value);
+    }
+    return direction * (Number(a.value) - Number(b.value));
+  });
+  return entries.map((entry) => entry.id);
+}
+
+export function applyFrozenOrder(
+  rows: readonly WorkbenchQueueRow[],
+  orderIds: readonly string[],
+): WorkbenchQueueRow[] {
+  const remaining = new Map(rows.map((row) => [row.rowId, row]));
+  const ordered: WorkbenchQueueRow[] = [];
+  for (const id of orderIds) {
+    const row = remaining.get(id);
+    if (row) {
+      ordered.push(row);
+      remaining.delete(id);
+    }
+  }
+  return ordered.concat([...remaining.values()]);
+}
