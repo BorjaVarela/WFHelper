@@ -135,11 +135,13 @@ import {
   ITEM_DB_UPDATED,
   RELIC_DB_UPDATED,
   ARBI_RUN_SAVED,
+  ARBI_RUN_SKIPPED,
   PT_RUN_SAVED,
   WARFRAME_UI_SCALE_UPDATED,
 } from "./config/shared/ipcChannels";
 import * as statsTracker from "./services/statsTracker";
 import * as arbiRunTracker from "./services/arbiRunTracker";
+import { initArbiVitusLink, stopArbiVitusLink } from "./services/arbiVitusLink";
 import * as ptRunTracker from "./services/profitTakerTracker";
 import { setOcrDebugDumpsEnabled } from "./services/rewardScanDebug";
 import * as arbiIpc from "./ipc/arbiIpc";
@@ -502,6 +504,11 @@ function initTrackersAndSettings(profileStage: ProfileStage): void {
   statsTracker.loadHistory();
   tradeTracker.loadTradeLog();
   arbiRunTracker.initArbiTracker();
+  // Each window upserts by id, so a run that gained measured Vitus goes out as a save.
+  initArbiVitusLink((run) => {
+    popoutIpc.broadcastToRenderers(ARBI_RUN_SAVED, run);
+    arbiOverlayIpc.refreshArbiSummary(run);
+  });
   arbiRunTracker.setArbiTrackingEnabled(ctx.overlaySettings.arbiTrackingEnabled !== false);
   ptRunTracker.initPtTracker();
   // One user-facing toggle covers both EE.log run trackers.
@@ -725,6 +732,7 @@ function initGameMonitoring(profileStage: ProfileStage): void {
       popoutIpc.broadcastToRenderers(ARBI_RUN_SAVED, run);
       arbiOverlayIpc.maybeShowArbiSummary(run);
     },
+    onArbiRunSkipped: (info) => popoutIpc.broadcastToRenderers(ARBI_RUN_SKIPPED, info),
     onPtRunSaved: (run) => popoutIpc.broadcastToRenderers(PT_RUN_SAVED, run),
   });
   if (eeLogPath) log.info("[EELog] Monitoring:", eeLogPath);
@@ -939,6 +947,7 @@ app.on("before-quit", (event) => {
   apiHelperRunner.stopPolling();
   eeLogMonitor.stopWatching();
   missionRewardsIpc.stop();
+  stopArbiVitusLink();
   marketAlerts.stopMarketAlerts();
   wfcdFeedUpdate.stopWfcdFeedUpdates();
   relicDataUpdate.stopRelicDataUpdates();

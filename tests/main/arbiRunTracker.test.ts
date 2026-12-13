@@ -33,6 +33,21 @@ const droneLine = (ts: number) =>
 const rewardLine = (ts: number) =>
   `${ts.toFixed(3)} Sys [Info]: Created /Lotus/Interface/DefenseReward.swf`;
 const eomLine = (ts: number) => `${ts.toFixed(3)} Sys [Info]: EOM missionLocationUnlocked=1`;
+const mtLine = (ts: number, mt: string) =>
+  `${ts.toFixed(3)} Game [Info]: OnStateStarted, mission type=${mt}`;
+
+const CLIENT_FIXTURE = path.join(
+  __dirname,
+  "..",
+  "fixtures",
+  "arbi",
+  "sedna-client-disruption-ee.log",
+);
+const fixtureLines = (): string[] =>
+  fs
+    .readFileSync(CLIENT_FIXTURE, "utf-8")
+    .split(/\r?\n/)
+    .filter((line) => line.length > 0);
 
 function waitForRun(tracker: Tracker): Promise<ArbiRunRecord> {
   return new Promise((resolve) => {
@@ -202,8 +217,9 @@ describe("arbiRunTracker", () => {
     expect(fs.existsSync(path.join(tmpDir, "arbi-runs.json"))).toBe(true);
   });
 
-  it("saves neither a client-side run nor one under two rotations", async () => {
+  it("saves a client-side run with the client marker and no invented counts", async () => {
     const tracker = await freshTracker();
+    const saved = waitForRun(tracker);
 
     // Client-side: no OnAgentCreated lines at all, however many rotations.
     tracker.processArbiLine(missionLine(100, "Arbitration: Casta Defense (Ceres)"), "file");
@@ -212,18 +228,197 @@ describe("arbiRunTracker", () => {
     tracker.processArbiLine(rewardLine(600), "file");
     tracker.processArbiLine(eomLine(700), "file");
 
+    const run = await saved;
+    expect(run.clientSide).toBe(true);
+    expect(run.rotations).toBe(3);
+    expect(run.endReason).toBe("mission-end");
+    expect(run.node).toBe("Casta Defense (Ceres)");
+    expect(run.stats).toBeNull();
+    expect(run.drones).toBe(0);
+    expect(run.totalEnemies).toBe(0);
+    expect(run.logFile).toBe(`${run.id}.log.gz`);
+    const index = JSON.parse(fs.readFileSync(path.join(tmpDir, "arbi-runs.json"), "utf-8"));
+    expect(index.runs[0].clientSide).toBe(true);
+  });
+
+  it("leaves the client marker off a host run", async () => {
+    const tracker = await freshTracker();
+    const saved = waitForRun(tracker);
+    feedRun(tracker);
+    tracker.processArbiLine(eomLine(600), "file");
+    const run = await saved;
+    expect(run.stats).not.toBeNull();
+    expect("clientSide" in run).toBe(false);
+    const index = JSON.parse(fs.readFileSync(path.join(tmpDir, "arbi-runs.json"), "utf-8"));
+    expect("clientSide" in index.runs[0]).toBe(false);
+  });
+
+  it("records a real client log, ending at the mission end with six rotations", async () => {
+    const tracker = await freshTracker();
+    const saved = waitForRun(tracker);
+    for (const line of fixtureLines()) tracker.processArbiLine(line, "file");
+
+    const run = await saved;
+    expect(run.clientSide).toBe(true);
+    expect(run.endReason).toBe("mission-end");
+    expect(run.node).toBe("Kappa (Sedna)");
+    expect(run.solNode).toBe("SolNode177");
+    expect(run.missionType).toBe("disruption");
+    expect(run.rotations).toBe(6);
+    expect(run.durationSec).toBeCloseTo(1232.069 - 65.048, 3);
+    expect(run.players).toEqual(["Player1", "Player2", "Player3", "Player4"]);
+    expect(run.stats).toBeNull();
+
+    // The stored capture is the run's own lines.
+    const gz = zlib
+      .gunzipSync(fs.readFileSync(path.join(tmpDir, "arbi-logs", run.logFile as string)))
+      .toString("utf-8");
+    expect(gz).toContain("Mission name: Kappa (Sedna) - Arbitration");
+    expect(gz).toContain("EndOfMatch.lua: Mission Succeeded");
+  });
+
+  it("keeps a client run open past ten quiet minutes and ends it at the mission end", async () => {
+    vi.useFakeTimers();
+    const tracker = await freshTracker();
+    const saved = waitForRun(tracker);
+
+    // 45 minutes of wall clock; the client log never carries an enemy-spawn line, only
+    // mission script and movement lines every few minutes.
+    const lines = fixtureLines();
+    const eomIndex = lines.findIndex((line) => line.includes("EOM missionLocationUnlocked"));
+    for (const line of lines.slice(0, eomIndex)) {
+      tracker.processArbiLine(line, "file");
+      vi.advanceTimersByTime(30_000);
+    }
+    tracker.processArbiLine(lines[eomIndex], "file");
+
+    // The save writes a gzip on real timers.
+    vi.useRealTimers();
+    const run = await saved;
+    expect(run.endReason).toBe("mission-end");
+    expect(run.rotations).toBe(6);
+  });
+
+  it("still finalizes a client run by inactivity when its log goes silent", async () => {
+    vi.useFakeTimers();
+    const tracker = await freshTracker();
+    const saved = waitForRun(tracker);
+    const lines = fixtureLines();
+    // Up to the last reward, then the game dies without an end marker.
+    const cut = lines
+      .map((line) => line.includes("Endless mission reward given"))
+      .lastIndexOf(true);
+    for (const line of lines.slice(0, cut + 1)) tracker.processArbiLine(line, "file");
+    for (let i = 0; i < 11; i++) {
+      vi.advanceTimersByTime(60_000);
+      tracker.processArbiLine(`${1200 + i}.000 Sys [Info]: orbiter chatter`, "file");
+    }
+    vi.useRealTimers();
+    const run = await saved;
+    expect(run.endReason).toBe("inactivity");
+    expect(run.clientSide).toBe(true);
+    expect(run.rotations).toBe(6);
+  });
+
+  it("does not keep a client run open with movement in a hub after the mission", async () => {
+    vi.useFakeTimers();
+    const tracker = await freshTracker();
+    const saved = waitForRun(tracker);
+    const lines = fixtureLines();
+    // Up to the last reward, then the player walks the relay with no end marker logged.
+    const cut = lines
+      .map((line) => line.includes("Endless mission reward given"))
+      .lastIndexOf(true);
+    for (const line of lines.slice(0, cut + 1)) tracker.processArbiLine(line, "file");
+    tracker.processArbiLine(
+      "1240.000 Game [Info]: FrameworkCmd::OpenLevel - /Lotus/Levels/Hub/RelayHub",
+      "file",
+    );
+    for (let i = 0; i < 12; i++) {
+      vi.advanceTimersByTime(60_000);
+      tracker.processArbiLine(
+        `${1250 + i}.000 Game [Info]: Moonwalk debug: TennoAvatar2787 Setting PM_DODGE to false`,
+        "file",
+      );
+    }
+    vi.useRealTimers();
+    const outcome = await Promise.race([
+      saved,
+      new Promise<"still open">((resolve) => setTimeout(() => resolve("still open"), 1000)),
+    ]);
+    expect(outcome).not.toBe("still open");
+    expect((outcome as ArbiRunRecord).endReason).toBe("inactivity");
+  });
+
+  it("drops a run under two rotations and says why", async () => {
+    const tracker = await freshTracker();
+    const onRunSaved = vi.fn();
+    const onRunSkipped = vi.fn();
+    tracker.setArbiCallbacks({ onRunSaved, onRunSkipped });
+
     // Host-side but only one rotation.
     tracker.processArbiLine(missionLine(1000, "Arbitration: Casta Defense (Ceres)"), "file");
+    tracker.processArbiLine(mtLine(1001, "MT_DEFENSE"), "file");
     tracker.processArbiLine(droneLine(1050), "file");
     tracker.processArbiLine(rewardLine(1400), "file");
     tracker.processArbiLine(eomLine(1500), "file");
 
     await new Promise((r) => setTimeout(r, 50));
     expect(tracker.getRuns()).toHaveLength(0);
+    expect(onRunSaved).not.toHaveBeenCalled();
+    expect(onRunSkipped).toHaveBeenCalledTimes(1);
+    expect(onRunSkipped).toHaveBeenCalledWith({
+      node: "Casta Defense (Ceres)",
+      missionType: "defense",
+      rotations: 1,
+      minRotations: 2,
+    });
     expect(fs.existsSync(path.join(tmpDir, "arbi-runs.json"))).toBe(false);
     const logsDir = path.join(tmpDir, "arbi-logs");
     const leftovers = fs.existsSync(logsDir) ? fs.readdirSync(logsDir) : [];
     expect(leftovers).toEqual([]);
+  });
+
+  it("drops a short client run the same way", async () => {
+    const tracker = await freshTracker();
+    const onRunSkipped = vi.fn();
+    tracker.setArbiCallbacks({ onRunSkipped });
+    tracker.processArbiLine(missionLine(100, "Arbitration: Casta Defense (Ceres)"), "file");
+    tracker.processArbiLine(mtLine(101, "MT_DEFENSE"), "file");
+    tracker.processArbiLine(rewardLine(400), "file");
+    tracker.processArbiLine(eomLine(700), "file");
+
+    expect(tracker.getRuns()).toHaveLength(0);
+    expect(onRunSkipped).toHaveBeenCalledWith(expect.objectContaining({ rotations: 1 }));
+  });
+
+  it("stays quiet about a run that never got past loading, or on app quit", async () => {
+    const tracker = await freshTracker();
+    const onRunSkipped = vi.fn();
+    tracker.setArbiCallbacks({ onRunSkipped });
+
+    // Backed out of the load screen: no engine mission type was ever logged.
+    tracker.processArbiLine(missionLine(100, "Arbitration: Casta Defense (Ceres)"), "file");
+    tracker.processArbiLine(eomLine(120), "file");
+    expect(onRunSkipped).not.toHaveBeenCalled();
+
+    tracker.processArbiLine(missionLine(200, "Arbitration: Casta Defense (Ceres)"), "file");
+    tracker.processArbiLine(mtLine(201, "MT_DEFENSE"), "file");
+    tracker.shutdownArbiTracker();
+    expect(onRunSkipped).not.toHaveBeenCalled();
+  });
+
+  it("survives a run-skipped callback that throws", async () => {
+    const tracker = await freshTracker();
+    tracker.setArbiCallbacks({
+      onRunSkipped: () => {
+        throw new Error("webContents destroyed mid-send");
+      },
+    });
+    tracker.processArbiLine(missionLine(100, "Arbitration: Casta Defense (Ceres)"), "file");
+    tracker.processArbiLine(mtLine(101, "MT_DEFENSE"), "file");
+    tracker.processArbiLine(eomLine(700), "file");
+    expect(tracker.getRuns()).toHaveLength(0);
   });
 
   it("starts a back-to-back arbitration from the ending mission line", async () => {
@@ -1186,6 +1381,71 @@ describe("arbiRunTracker", () => {
     expect(
       persisted.runs.find((r: ArbiRunRecord) => r.id === "2026-07-08_00-16-00").vitusActual,
     ).toBe(1044);
+  });
+
+  it("lets a typed Vitus on the loser replace the measured one on the winner", async () => {
+    const startedAt = new Date("2026-07-08T00:15:00").getTime();
+    const base = {
+      startedAt,
+      endedAt: startedAt + 600_000,
+      missionName: "Arbitration: Casta Defense (Ceres)",
+      node: "Casta Defense (Ceres)",
+      missionType: "defense",
+      durationSec: 600,
+      rotations: 3,
+      drones: 12,
+      totalEnemies: 240,
+      logFile: null,
+      logSizeBytes: 0,
+      endReason: "mission-end",
+      stats: null,
+    };
+    const imported = (id: string, offset: number, extra: object) => ({
+      ...base,
+      id,
+      source: "imported",
+      startedAt: startedAt + offset + 60_000,
+      logSizeBytes: 500,
+      ...extra,
+    });
+    const live = (id: string, offset: number, extra: object) => ({
+      ...base,
+      id,
+      source: "live",
+      startedAt: startedAt + offset,
+      ...extra,
+    });
+    fs.writeFileSync(
+      path.join(tmpDir, "arbi-runs.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        runs: [
+          live("2026-07-08_00-15-00", 0, { vitusActual: 1044 }),
+          imported("2026-07-08_00-16-00", 0, { vitusActual: 14, vitusSource: "measured" }),
+          live("2026-07-08_03-15-00", 3 * 3600_000, { vitusActual: null, vitusSource: "player" }),
+          imported("2026-07-08_03-16-00", 3 * 3600_000, {
+            vitusActual: 9,
+            vitusSource: "measured",
+          }),
+          live("2026-07-08_06-15-00", 6 * 3600_000, { vitusActual: 5, vitusSource: "measured" }),
+          imported("2026-07-08_06-16-00", 6 * 3600_000, { vitusActual: 77 }),
+        ],
+      }),
+    );
+
+    const check = (tracker: Tracker) => {
+      const byId = new Map(tracker.getRuns().map((r) => [r.id, r]));
+      expect(byId.get("2026-07-08_00-16-00")).toMatchObject({ vitusActual: 1044 });
+      expect(byId.get("2026-07-08_00-16-00")?.vitusSource).toBeUndefined();
+      expect(byId.get("2026-07-08_03-16-00")).toMatchObject({
+        vitusActual: null,
+        vitusSource: "player",
+      });
+      expect(byId.get("2026-07-08_06-16-00")).toMatchObject({ vitusActual: 77 });
+    };
+    check(await freshTracker());
+    // The adoption was saved, so a later launch sees it without the loser's help.
+    check(await freshTracker());
   });
 
   it("awaitPendingArbiSaves resolves immediately when nothing is in flight", async () => {

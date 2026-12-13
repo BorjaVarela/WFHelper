@@ -79,6 +79,7 @@ import type {
   MarketAlertTestFireResult,
 } from "../../config/shared/marketAlertTypes.js";
 import type { OverlaySettings, OverlayWindowKey } from "../../config/runtime/overlaySettings.js";
+import type { WarframeWatcherStatus } from "../../config/shared/warframeWatcher.js";
 
 export type { HelperStatus } from "../../config/shared/apiHelperTypes.js";
 export type { InventorySource } from "../../config/shared/inventorySource.js";
@@ -432,6 +433,14 @@ export interface IpcInvokeMap {
   getDetectedWarframeUiScale: {
     args: [];
     return: number | null;
+  };
+  getWarframeWatcherStatus: {
+    args: [];
+    return: WarframeWatcherStatus;
+  };
+  restartWarframeWatcher: {
+    args: [];
+    return: void;
   };
   setOverlaySettings: {
     args: [settings: Partial<OverlaySettings>];
@@ -919,6 +928,7 @@ import type {
   ArbiRunRecord,
   ArbiRunStats,
   ArbiRunsPayload,
+  ArbiSkippedRun,
 } from "../../config/shared/arbiTypes.js";
 export type { ArbiMissionType, ArbiRunRecord, ArbiRunStats };
 import type {
@@ -967,6 +977,7 @@ export interface IpcEventMap {
   "trade-recorded": TradeRecordedEvent;
   "world-state-fetch-error": string;
   "arbi-run-saved": ArbiRunRecord;
+  "arbi-run-skipped": ArbiSkippedRun;
   "arbi-open-run": string;
   "pt-run-saved": PtRunRecord;
   "mission-rewards-updated": MissionRewardsPayload;

@@ -200,6 +200,8 @@ export interface PreloadAPI {
   setUpLinuxCapture: () => Promise<IpcInvokeMap["setUpLinuxCapture"]["return"]>;
   getOverlaySettings: () => Promise<IpcInvokeMap["getOverlaySettings"]["return"]>;
   getDetectedWarframeUiScale: () => Promise<IpcInvokeMap["getDetectedWarframeUiScale"]["return"]>;
+  getWarframeWatcherStatus: () => Promise<IpcInvokeMap["getWarframeWatcherStatus"]["return"]>;
+  restartWarframeWatcher: () => Promise<IpcInvokeMap["restartWarframeWatcher"]["return"]>;
   setOverlaySettings: (
     settings: IpcInvokeMap["setOverlaySettings"]["args"][0],
   ) => Promise<IpcInvokeMap["setOverlaySettings"]["return"]>;
@@ -275,6 +277,7 @@ export interface PreloadAPI {
     id: IpcInvokeMap["showArbiRunLogInFolder"]["args"][0],
   ) => Promise<IpcInvokeMap["showArbiRunLogInFolder"]["return"]>;
   onArbiRunSaved: (callback: (run: IpcEventMap["arbi-run-saved"]) => void) => () => void;
+  onArbiRunSkipped: (callback: (info: IpcEventMap["arbi-run-skipped"]) => void) => () => void;
   onWarframeUiScaleUpdated: (
     callback: (scale: IpcEventMap["warframe-ui-scale-updated"]) => void,
   ) => () => void;
