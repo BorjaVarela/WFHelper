@@ -221,6 +221,55 @@ test.describe("Bulk sell with a signed-in seller", () => {
   });
 });
 
+test.describe("Bulk sell after signing in", () => {
+  test.setTimeout(180_000);
+  let harness: ElectronTestHarness | undefined;
+
+  test.afterAll(async () => {
+    await closeElectronTestHarness(harness);
+  });
+
+  test("reprices a signed-out suggestion against the seller's existing listing", async () => {
+    const fixturePath = test.info().outputPath("wfm-orders.json");
+    const order = {
+      id: "222222222222222222222222",
+      orderType: "sell",
+      platinum: 110,
+      quantity: 1,
+      visible: true,
+      modRank: null,
+      itemId: "111111111111111111111111",
+      itemName: "Bronco Prime Receiver",
+      itemUrlName: "bronco_prime_receiver",
+      itemThumb: null,
+    };
+    const orders = { sell: [order], buy: [] };
+    fs.writeFileSync(fixturePath, JSON.stringify({ ...orders, session: { loggedIn: false } }));
+    harness = await launchPriceGuards({ WFHELPER_WFM_FIXTURES: fixturePath });
+    const { page } = harness;
+    await openPricedQueue(page);
+    const row = page.locator("[data-workbench-row]");
+    const footer = page.locator("[data-workbench-footer]");
+    const execute = footer.locator("[data-workbench-execute]");
+    await expect(footer.locator('[data-workbench-blocked-reason="signed-out"]')).toBeVisible();
+    await expect(execute).toBeDisabled();
+
+    const nextMtime = new Date(fs.statSync(fixturePath).mtimeMs + 2_000);
+    fs.writeFileSync(fixturePath, JSON.stringify({ ...orders, session: { loggedIn: true } }));
+    fs.utimesSync(fixturePath, nextMtime, nextMtime);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+    // Four undercutters clear the depth guard. The 15% cap allows a 16p drop from 110p.
+    await expect(row.getByText(/^94p \(\d+%\)/)).toBeVisible();
+    await expect(row.locator("[data-workbench-row-change]")).toHaveText("listed 110p → 94p");
+    await expect(footer.locator("[data-workbench-totals]")).toHaveText(
+      "1 update · 1 item · 94p total",
+    );
+    await expect(execute).toHaveText("List 1");
+    await expect(execute).toBeEnabled();
+  });
+});
+
 test.describe("Bulk sell with unavailable recent sales", () => {
   test.setTimeout(180_000);
 

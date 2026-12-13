@@ -161,6 +161,7 @@
   let rejectedValidation = $state<WorkbenchPlanValidation | null>(null);
   let lastError = $state<string | null>(null);
   let loggedIn = $state(true);
+  let repricingAfterSignIn = $state(false);
   let showLegend = $state(false);
 
   // Captured at init: the persist effect below flushes on mount, so it would
@@ -194,7 +195,9 @@
     normalizeGuardPercent(salesFloorPercentInput, DEFAULT_SALES_FLOOR_PERCENT),
   );
   const pricingPending = $derived(
-    pricingLoadsPending(medianLoads, salesLoads) || rowsAwaitingSalesBatch.size > 0,
+    repricingAfterSignIn ||
+      pricingLoadsPending(medianLoads, salesLoads) ||
+      rowsAwaitingSalesBatch.size > 0,
   );
 
   const dampingRule = $derived({
@@ -292,12 +295,10 @@
     }
   }
 
-  /** Re-reads the account orders after a failed fetch and re-joins the queue to
-   *  them, so carried rows stop claiming they are unlisted. */
+  /** Re-reads the account orders after a failed fetch and prices the queue against them. */
   async function retryOwnOrders(): Promise<void> {
     lastError = null;
-    if (!(await loadOwnOrders())) return;
-    rows = attachExistingOrders(rows, myOrders);
+    await refreshOrdersAndReprice();
   }
 
   async function openQueue(): Promise<void> {
@@ -651,7 +652,18 @@
     if (destroyed || loggedIn || !session.loggedIn) return;
     loggedIn = true;
     ownUserName = session.userName;
-    await refreshOrdersAfterRun();
+    await refreshOrdersAndReprice();
+  }
+
+  async function refreshOrdersAndReprice(): Promise<void> {
+    repricingAfterSignIn = true;
+    try {
+      if (!(await refreshOrdersAfterRun()) || destroyed) return;
+      const ids = new Set(rows.filter((row) => row.sellBook).map((row) => row.rowId));
+      if (ids.size > 0) await applyConfigToRows(strategyConfig(), ids);
+    } finally {
+      repricingAfterSignIn = false;
+    }
   }
 
   async function executePlan(): Promise<void> {
@@ -798,9 +810,10 @@
   let watchedRunPlanId: string | null = null;
   let refreshedRunPlanId: string | null = null;
 
-  async function refreshOrdersAfterRun(): Promise<void> {
-    if (!(await loadOwnOrders())) return;
+  async function refreshOrdersAfterRun(): Promise<boolean> {
+    if (!(await loadOwnOrders())) return false;
     rows = attachExistingOrders(rows, myOrders);
+    return true;
   }
 
   $effect(() => {
