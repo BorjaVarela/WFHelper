@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import en from "../../../../src/i18n/en.json";
 
 import { withoutFoundryPending } from "../../../../config/shared/foundryPending.js";
 import { aggregateComponentOwnership } from "../../../../config/shared/componentOwnership.js";
@@ -6,6 +7,7 @@ import { ownedComponentCount } from "../../../../config/shared/componentNames.js
 import {
   DEFAULT_SAFETY_SETTINGS,
   SAFETY_REASON_KEYS,
+  SAFETY_RULE_LABEL_KEYS,
   buildSafetyContext,
   normalizeSafetySettings,
   reserveUnitsToCopies,
@@ -60,6 +62,19 @@ function ruleQuantity(
 ): number | undefined {
   return reservations.find((entry) => entry.rule === rule)?.quantity;
 }
+
+it("names missing protections in the banner without showing rule IDs", () => {
+  const { degradedRules } = buildSafetyContext({ itemDb: {} });
+  const labels = degradedRules.map((id) => {
+    const key = SAFETY_RULE_LABEL_KEYS[id];
+    expect(en).toHaveProperty([key]);
+    return en[key];
+  });
+  const banner = en["workbench.safety.degradedRules"].replace("{rules}", labels.join(", "));
+  expect(banner).toContain("pinned goals");
+  expect(banner).toContain("recipes you have not mastered");
+  expect(banner).not.toMatch(/pinnedGoal|unmasteredRecipe/);
+});
 
 describe("safeToList floors", () => {
   it("keeps the last copy of a masterable item", () => {

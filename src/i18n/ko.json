@@ -1947,7 +1947,6 @@
   "workbench.filter.listedListed": "등록됨",
   "workbench.filter.noPriceHidden": "가격 정보가 아직 없어 {count}개 아이템을 숨겼습니다",
   "workbench.loadMarket": "누락된 가격 불러오기 ({count})",
-  "workbench.refreshSafety": "보호 설정 새로고침",
   "workbench.applyStrategy": "선택 항목에 적용",
   "workbench.queueSummaryOne": "판매할 아이템 {total}개, {selected}개 선택",
   "workbench.queueSummaryOther": "판매할 아이템 {total}개, {selected}개 선택",

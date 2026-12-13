@@ -49,6 +49,17 @@ export const SAFETY_REASON_KEYS: readonly SafetyReasonKey[] = [
   "inventory.safety.reason.setKeep",
 ];
 
+export const SAFETY_RULE_LABEL_KEYS = {
+  lock: "inventory.safety.reason.locked",
+  built: "inventory.safety.reason.builtEquipment",
+  equipped: "inventory.safety.reason.equipped",
+  lastCopy: "inventory.safety.reason.lastCopy",
+  spare: "inventory.safety.reason.spare",
+  pinnedGoal: "workbench.safety.degradedRule.pinnedGoal",
+  unmasteredRecipe: "workbench.safety.degradedRule.unmasteredRecipe",
+  setKeep: "inventory.safety.reason.setKeep",
+} as const satisfies Record<SafetyRuleId, string>;
+
 /** One build that claims copies of a row, with the path that leads to it. */
 export interface SafetyClaim {
   /** uniqueNames from the row up to the unfinished item. Labels resolve at
