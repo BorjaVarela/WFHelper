@@ -1,4 +1,8 @@
-import { DEFAULT_DAMPING_RULE, type WorkbenchStrategyId } from "./pricingStrategies.js";
+import {
+  BOUNDED_AVERAGE_DEFAULTS,
+  DEFAULT_DAMPING_RULE,
+  type WorkbenchStrategyId,
+} from "./pricingStrategies.js";
 import {
   DEFAULT_SALES_FLOOR_PERCENT,
   dropStaleMarketData,
@@ -32,8 +36,8 @@ let cachedRows: readonly WorkbenchQueueRow[] = [];
 let cachedPricingSettings: Readonly<QueuePricingSettings> = {
   strategyId: "cheapest-minus-one",
   percentOffset: -5,
-  averageCount: 5,
-  averageThreshold: 10,
+  averageCount: BOUNDED_AVERAGE_DEFAULTS.count,
+  averageThreshold: BOUNDED_AVERAGE_DEFAULTS.thresholdPercent,
   marginCost: 0,
   marginPercent: 20,
   medianOffset: 0,
