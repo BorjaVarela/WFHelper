@@ -49,6 +49,8 @@
 
   const PRICING_FIELD_CLASS = FIELD_CLASS + " w-20 aria-[invalid=true]:border-danger!";
   const LABEL_CLASS = "flex items-center gap-2 text-sm text-text-secondary";
+  const GUARD_LABEL_CLASS =
+    "flex flex-col items-start justify-end gap-1 text-sm text-text-secondary";
   const hintId = $props.id();
   let advanced = $state(false);
   const guardsDefault = $derived(
@@ -149,14 +151,14 @@
   <div class="ml-auto flex items-center gap-2">
     <button
       type="button"
-      class="btn-secondary btn-sm"
+      class="btn-secondary btn-sm gap-1"
       data-workbench-pricing-advanced
       aria-expanded={advanced}
       aria-controls="{hintId}-guards"
       onclick={() => (advanced = !advanced)}
     >
       <span aria-hidden="true">{advanced ? "▾" : "▸"}</span>
-      {t("settings.categoryAdvanced")} ·
+      <span>{t("settings.categoryAdvanced")} ·</span>
       <span data-workbench-guards-status>
         {t(guardsDefault ? "workbench.damping.statusDefault" : "workbench.damping.statusChanged")}
       </span>
@@ -173,12 +175,16 @@
     {/if}
   </div>
 
-  <fieldset id="{hintId}-guards" hidden={!advanced} class="min-w-0 basis-full">
-    <legend class="mb-2 text-sm font-medium text-text-secondary">
+  <fieldset
+    id="{hintId}-guards"
+    hidden={!advanced}
+    class="min-w-0 basis-full rounded-[var(--radius-md)] border border-border p-3"
+  >
+    <legend class="px-1 font-display text-xs uppercase tracking-[0.06em] text-text-secondary">
       {t("workbench.damping.title")}
     </legend>
-    <div class="flex flex-wrap items-center gap-3">
-      <label class={LABEL_CLASS} title={t("workbench.damping.minBelowHint")}>
+    <div class="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      <label class={GUARD_LABEL_CLASS} title={t("workbench.damping.minBelowHint")}>
         {t("workbench.damping.minBelow")}
         <span hidden id="{hintId}-minBelow">{t("workbench.damping.minBelowHint")}</span>
         <input
@@ -190,7 +196,7 @@
           bind:value={dampMinBelow}
         />
       </label>
-      <label class={LABEL_CLASS} title={t("workbench.damping.maxDropPercentHint")}>
+      <label class={GUARD_LABEL_CLASS} title={t("workbench.damping.maxDropPercentHint")}>
         {t("workbench.damping.maxDropPercent")}
         <span hidden id="{hintId}-maxDropPercent">{t("workbench.damping.maxDropPercentHint")}</span>
         <input
@@ -202,7 +208,7 @@
           bind:value={dampMaxPercent}
         />
       </label>
-      <label class={LABEL_CLASS} title={t("workbench.damping.maxDropPlatHint")}>
+      <label class={GUARD_LABEL_CLASS} title={t("workbench.damping.maxDropPlatHint")}>
         {t("workbench.damping.maxDropPlat")}
         <span hidden id="{hintId}-maxDropPlat">{t("workbench.damping.maxDropPlatHint")}</span>
         <input
@@ -214,7 +220,7 @@
           bind:value={dampMaxPlat}
         />
       </label>
-      <label class={LABEL_CLASS} title={t("workbench.damping.outlierPercentHint")}>
+      <label class={GUARD_LABEL_CLASS} title={t("workbench.damping.outlierPercentHint")}>
         {t("workbench.damping.outlierPercent")}
         <span hidden id="{hintId}-outlierPercent">{t("workbench.damping.outlierPercentHint")}</span>
         <input
@@ -228,7 +234,7 @@
           bind:value={outlierPercentInput}
         />
       </label>
-      <label class={LABEL_CLASS} title={t("workbench.damping.salesFloorPercentHint")}>
+      <label class={GUARD_LABEL_CLASS} title={t("workbench.damping.salesFloorPercentHint")}>
         {t("workbench.damping.salesFloorPercent")}
         <span hidden id="{hintId}-salesFloorPercent"
           >{t("workbench.damping.salesFloorPercentHint")}</span

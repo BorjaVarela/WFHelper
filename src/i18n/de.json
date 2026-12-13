@@ -2086,7 +2086,7 @@
   "workbench.damping.maxDropPercent": "Maximale Preissenkung (%)",
   "workbench.damping.maxDropPercentHint": "Begrenzt die vorgeschlagene Senkung auf diesen Anteil deines aktuellen Preises, lässt aber mindestens 1p zu.",
   "workbench.damping.maxDropPlat": "Maximale Preissenkung (p)",
-  "workbench.damping.maxDropPlatHint": "Für die vorgeschlagene Senkung gilt der kleinere Betrag aus Platinlimit und Prozentgrenze.",
+  "workbench.damping.maxDropPlatHint": "Für die vorgeschlagene Senkung gilt der kleinere Betrag aus Platinum-Limit und Prozentgrenze.",
   "workbench.damping.minBelow": "Nötige günstigere Angebote",
   "workbench.damping.minBelowHint": "Schlägt eine Preissenkung erst vor, wenn mindestens so viele Angebote günstiger sind als deins (0 schaltet die Prüfung aus).",
   "workbench.damping.outlierPercent": "Sehr niedrige Preise ignorieren (%)",
