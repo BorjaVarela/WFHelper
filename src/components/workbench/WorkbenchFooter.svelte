@@ -1,11 +1,19 @@
 <script lang="ts">
+  import WorkbenchConfirm from "./WorkbenchConfirm.svelte";
   import type { Translator } from "../../lib/i18n.js";
   import type {
+    ListingReview,
     planTotals,
     resolveListBlockedReason,
   } from "../../lib/tradeWorkbench/queueModel.js";
 
   interface Props {
+    review: ListingReview | null;
+    reviewClosedNotice: string | null;
+    separator: string;
+    sending: boolean;
+    onBack: () => void;
+    onConfirm: () => void;
     totals: ReturnType<typeof planTotals>;
     batchParts: string[];
     remaining: number;
@@ -37,6 +45,12 @@
   }
 
   const {
+    review,
+    reviewClosedNotice,
+    separator,
+    sending,
+    onBack,
+    onConfirm,
     totals,
     batchParts,
     remaining,
@@ -68,134 +82,160 @@
   }: Props = $props();
 </script>
 
+{#snippet unpricedActions()}
+  <button
+    type="button"
+    class="btn-secondary"
+    data-workbench-blocked-action="show"
+    onclick={onShowUnpriced}>{t("market.reprice.showLabel")}</button
+  >
+  <button
+    type="button"
+    class="btn-secondary"
+    data-workbench-blocked-action="untick"
+    onclick={onUntickUnpriced}
+    >{t(
+      unpricedCount === 1 ? "workbench.blocked.untickOne" : "workbench.blocked.untickOther",
+    )}</button
+  >
+{/snippet}
+
 <footer
   class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-4 py-3 text-sm"
   data-workbench-footer
 >
-  {#if totals.batchRows > 0}
-    <span class="text-text-secondary" data-workbench-totals>
-      {batchParts.join(" · ")}
-      {#if totals.unchangedRows}
-        · {t("workbench.totals.unchanged", { count: totals.unchangedRows })}
-      {/if}
-      {#if remaining}
-        · {remainingLabel}
-      {/if}
-    </span>
-  {/if}
-  {#if heldCount > 0}
-    <span class="text-warning" data-workbench-held>{heldLabel}</span>
-  {/if}
-  {#if uncheckedSalesCount > 0}
-    <span class="text-text-muted">
-      {t(
-        uncheckedSalesCount === 1
-          ? "workbench.execute.uncheckedSalesRowsOne"
-          : "workbench.execute.uncheckedSalesRowsOther",
-        { count: uncheckedSalesCount },
-      )}
-    </span>
-  {/if}
-  {#if unpricedCount && !pricingPending && reason?.kind !== "unpriced"}
-    <span class="text-danger" data-workbench-unpriced>{unpricedLabel}</span>
-  {/if}
-  <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
-    {#if lastError}
-      <span
-        class="min-w-0 break-words rounded-[var(--radius-md)] border border-danger/40 bg-danger/10 px-2 py-1 text-danger"
-        data-workbench-error
+  {#if review}
+    <WorkbenchConfirm
+      {review}
+      {t}
+      summary={batchParts.join(separator)}
+      {sending}
+      {onBack}
+      {onConfirm}
+    />
+  {:else}
+    {#if reviewClosedNotice}
+      <span role="status" class="text-warning" data-workbench-review-closed
+        >{reviewClosedNotice}</span
       >
-        {lastError}
+    {/if}
+    {#if totals.batchRows > 0}
+      <span class="text-text-secondary" data-workbench-totals>
+        {batchParts.join(" · ")}
+        {#if totals.unchangedRows}
+          · {t("workbench.totals.unchanged", { count: totals.unchangedRows })}
+        {/if}
+        {#if remaining}
+          · {remainingLabel}
+        {/if}
       </span>
     {/if}
-    {#if reason}
-      <div class="flex flex-wrap items-center gap-2" data-workbench-blocked-reason={reason.kind}>
-        {#if reason.kind === "review-required"}
-          {t("workbench.blocked.review")}
-          <button
-            type="button"
-            class="btn-secondary"
-            data-workbench-blocked-action="show"
-            onclick={onShowReview}
-          >
-            {t("market.reprice.showLabel")}
-          </button>
-        {:else if reason.kind === "running"}
-          {t("workbench.blocked.running", { done: doneCount, total: runTotal })}
-        {:else if reason.kind === "signed-out"}
-          <span data-workbench-signin-hint>{t("workbench.blocked.signIn")}</span>
-          <button
-            type="button"
-            class="btn-secondary"
-            data-workbench-blocked-action="signin"
-            onclick={onSignIn}>{t("market.signIn")}</button
-          >
-        {:else if reason.kind === "reading-orders"}
-          {t("workbench.blocked.reading")}
-        {:else if reason.kind === "orders-unreadable"}
-          {t("workbench.blocked.unreadable")}
-          <button
-            type="button"
-            class="btn-secondary"
-            data-workbench-blocked-action="retry"
-            onclick={onRetryOrders}>{t("common.retry")}</button
-          >
-        {:else if reason.kind === "pricing"}
-          {reason.done != null && reason.total != null
-            ? t("workbench.blocked.checking", { done: reason.done, total: reason.total })
-            : t("workbench.blocked.loading")}
-        {:else if reason.kind === "pricing-inputs"}
-          <span data-workbench-pricing-invalid>{t("workbench.blocked.pricingInputs")}</span>
-        {:else if reason.kind === "unpriced"}
-          <span class="text-danger" data-workbench-unpriced>{unpricedLabel}</span>
-          <button
-            type="button"
-            class="btn-secondary"
-            data-workbench-blocked-action="show"
-            onclick={onShowUnpriced}>{t("market.reprice.showLabel")}</button
-          >
-          <button
-            type="button"
-            class="btn-secondary"
-            data-workbench-blocked-action="untick"
-            onclick={onUntickUnpriced}
-            >{t(
-              reason.count === 1 ? "workbench.blocked.untickOne" : "workbench.blocked.untickOther",
-            )}</button
-          >
-        {:else if reason.kind === "nothing-to-list"}
-          {nothingToList}
-          {#if reason.heldCount}
+    {#if heldCount > 0}
+      <span class="text-warning" data-workbench-held>{heldLabel}</span>
+    {/if}
+    {#if uncheckedSalesCount > 0}
+      <span class="text-text-muted">
+        {t(
+          uncheckedSalesCount === 1
+            ? "workbench.execute.uncheckedSalesRowsOne"
+            : "workbench.execute.uncheckedSalesRowsOther",
+          { count: uncheckedSalesCount },
+        )}
+      </span>
+    {/if}
+    <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+      {#if unpricedCount > 0 && !pricingPending && reason?.kind !== "unpriced"}
+        <span class="text-text-secondary" data-workbench-unpriced>
+          {t(
+            unpricedCount === 1 ? "workbench.execute.skippedOne" : "workbench.execute.skippedOther",
+            { count: unpricedCount },
+          )}
+        </span>
+        {@render unpricedActions()}
+      {/if}
+      {#if lastError}
+        <span
+          class="min-w-0 break-words rounded-[var(--radius-md)] border border-danger/40 bg-danger/10 px-2 py-1 text-danger"
+          data-workbench-error
+        >
+          {lastError}
+        </span>
+      {/if}
+      {#if reason}
+        <div class="flex flex-wrap items-center gap-2" data-workbench-blocked-reason={reason.kind}>
+          {#if reason.kind === "review-required"}
+            {t("workbench.blocked.review")}
             <button
               type="button"
               class="btn-secondary"
-              data-workbench-blocked-action="show-held"
-              onclick={onShowHeld}>{t("workbench.blocked.showHeld")}</button
+              data-workbench-blocked-action="show"
+              onclick={onShowReview}
             >
+              {t("market.reprice.showLabel")}
+            </button>
+          {:else if reason.kind === "running"}
+            {t("workbench.blocked.running", { done: doneCount, total: runTotal })}
+          {:else if reason.kind === "signed-out"}
+            <span data-workbench-signin-hint>{t("workbench.blocked.signIn")}</span>
+            <button
+              type="button"
+              class="btn-secondary"
+              data-workbench-blocked-action="signin"
+              onclick={onSignIn}>{t("market.signIn")}</button
+            >
+          {:else if reason.kind === "reading-orders"}
+            {t("workbench.blocked.reading")}
+          {:else if reason.kind === "orders-unreadable"}
+            {t("workbench.blocked.unreadable")}
+            <button
+              type="button"
+              class="btn-secondary"
+              data-workbench-blocked-action="retry"
+              onclick={onRetryOrders}>{t("common.retry")}</button
+            >
+          {:else if reason.kind === "pricing"}
+            {reason.done != null && reason.total != null
+              ? t("workbench.blocked.checking", { done: reason.done, total: reason.total })
+              : t("workbench.blocked.loading")}
+          {:else if reason.kind === "pricing-inputs"}
+            <span data-workbench-pricing-invalid>{t("workbench.blocked.pricingInputs")}</span>
+          {:else if reason.kind === "unpriced"}
+            <span class="text-danger" data-workbench-unpriced>{unpricedLabel}</span>
+            {@render unpricedActions()}
+          {:else if reason.kind === "nothing-to-list"}
+            {nothingToList}
+            {#if reason.heldCount}
+              <button
+                type="button"
+                class="btn-secondary"
+                data-workbench-blocked-action="show-held"
+                onclick={onShowHeld}>{t("workbench.blocked.showHeld")}</button
+              >
+            {/if}
           {/if}
-        {/if}
-      </div>
-    {/if}
-    {#if running}
-      <button type="button" class="btn-danger" data-workbench-cancel onclick={onCancelRun}>
-        {t(cancelling ? "workbench.cancelling" : "workbench.cancel")}
-      </button>
-    {/if}
-    <button
-      type="button"
-      class="btn-primary px-6 py-2.5 text-base"
-      disabled={reason !== null || marketBusy}
-      title={!loggedIn ? t("workbench.blocked.signIn") : undefined}
-      data-workbench-execute
-      onclick={onExecute}
-    >
-      {#if remaining}
-        {t("workbench.execute.first", { batch: totals.batchRows, total: totals.rows })}
-      {:else if totals.batchRows}
-        {t("workbench.execute.count", { count: totals.batchRows })}
-      {:else}
-        {t("workbench.execute")}
+        </div>
       {/if}
-    </button>
-  </div>
+      {#if running}
+        <button type="button" class="btn-danger" data-workbench-cancel onclick={onCancelRun}>
+          {t(cancelling ? "workbench.cancelling" : "workbench.cancel")}
+        </button>
+      {/if}
+      <button
+        type="button"
+        class="btn-primary px-6 py-2.5 text-base"
+        disabled={reason !== null || marketBusy}
+        title={!loggedIn ? t("workbench.blocked.signIn") : undefined}
+        data-workbench-execute
+        onclick={onExecute}
+      >
+        {#if remaining}
+          {t("workbench.execute.first", { batch: totals.batchRows, total: totals.rows })}
+        {:else if totals.batchRows}
+          {t("workbench.execute.count", { count: totals.batchRows })}
+        {:else}
+          {t("workbench.execute")}
+        {/if}
+      </button>
+    </div>
+  {/if}
 </footer>

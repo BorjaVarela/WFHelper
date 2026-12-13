@@ -17,7 +17,7 @@
     toggleSetKeep,
   } from "../../stores/inventorySafety.js";
   import { inventorySelection } from "../../stores/inventorySelection.js";
-  import { setMarketViewState } from "../../stores/market.js";
+  import { marketSession, setMarketViewState } from "../../stores/market.js";
   import { relicDb } from "../../stores/relics.js";
   import { safeToList, SAFETY_REASON_KEYS } from "../../lib/inventory/safetyRules.js";
   import { setRootOf } from "../../lib/inventory/fullSets.js";
@@ -45,13 +45,14 @@
     attachExistingOrders,
     attachMarketData,
     bindingReasonKeys,
-    buildPlanFromRows,
+    buildListingReview,
     buildSelectedQueueRows,
-    captureSafetySnapshot,
     clearSalesFloorAcknowledgement,
     DEFAULT_SALES_FLOOR_PERCENT,
     filterQueueRows,
     heldSelectedRows,
+    type ListingReview,
+    listingReviewSendArgs,
     loadQueueMarketData,
     loadSalesReferencesForApply,
     mergeQueueRows,
@@ -134,9 +135,6 @@
     cancelled: "workbench.rowStatus.cancelled",
     blocked: "workbench.rowStatus.blocked",
   };
-
-  // Rows named one by one in the confirm dialog; main truncates the message.
-  const CONFIRM_ROW_PREVIEW = 8;
 
   // Display only. Bulk ticks cover every filtered row, not this slice.
   const QUEUE_DISPLAY_CAP = 100;
@@ -702,7 +700,7 @@
   });
 
   const batchParts = $derived.by(() => {
-    const { newRows, updateRows, units, platinum } = totals;
+    const { newRows, updateRows, units, platinum } = listingReview?.totals ?? totals;
     const orders = [];
     if (newRows) orders.push(t("workbench.totals.new", { count: newRows }));
     if (updateRows)
@@ -779,64 +777,72 @@
     applyLive();
   }
 
-  async function executePlan(): Promise<void> {
-    if (reason || marketBusy) return;
+  let listingReview = $state.raw<ListingReview | null>(null);
+  let sending = $state(false);
+  let reviewClosedNotice = $state<string | null>(null);
+  const runKey = $derived(
+    JSON.stringify([mainState?.phase, mainState?.run?.planId, reviewRequired]),
+  );
+
+  function reviewInputs() {
+    return { myOrders, loggedIn, ordersReady, ordersBusy, runKey, session: $marketSession };
+  }
+
+  let reviewed: ReturnType<typeof reviewInputs>;
+
+  function openReview(): void {
+    if (reason || marketBusy || sending || listingReview) return;
     lastError = null;
     rejectedValidation = null;
-    const { plan } = buildPlanFromRows(rows, Date.now(), myOrders, salesFloorPercent, ordersReady);
-    const prices = plan.rows.map((row) => row.platinum);
-    const more = plan.rows.length - CONFIRM_ROW_PREVIEW;
-    const confirmed = await confirmWithDialog(
-      [
-        t(
-          totals.batchRows === 1
-            ? "workbench.execute.confirmOne"
-            : "workbench.execute.confirmOther",
-          {
-            count: totals.batchRows,
-            details: batchParts.join(separator),
-          },
-        ),
-        t("workbench.execute.confirmPricing", {
-          min: Math.min(...prices),
-          max: Math.max(...prices),
-        }),
-        ...(heldCount ? [heldLabel] : []),
-        ...(remaining ? [remainingLabel] : []),
-        ...plan.rows.slice(0, CONFIRM_ROW_PREVIEW).map((row) => {
-          const previous = rows.find((queued) => queued.rowId === row.rowId)?.existingOrder;
-          const line = t("workbench.execute.confirmRow", {
-            item: row.itemName,
-            units: row.quantity,
-            price: row.platinum,
-          });
-          return previous
-            ? t("workbench.execute.confirmUpdate", {
-                line,
-                units: previous.quantity,
-                price: previous.platinum,
-              })
-            : line;
-        }),
-        ...(more > 0 ? [t("workbench.execute.confirmMore", { count: more })] : []),
-      ].join("\n"),
-      t,
-    );
-    if (!confirmed || reason || marketBusy || destroyed) return;
-    // Fresh snapshot at confirm time: the safety engine has the final word.
-    const planRowIds = new Set(plan.rows.map((row) => row.rowId));
-    const snapshot = captureSafetySnapshot(
-      rows.filter((row) => planRowIds.has(row.rowId)),
-      safetyCtx,
-      Date.now(),
-    );
-    const result = await tradeInvoke("workbenchExecutePlan", plan, snapshot);
-    setWorkbenchState(result.state);
-    if (!result.started) {
-      rejectedValidation = result.validation ?? null;
-      lastError = rejectedValidation?.planError
-        ? t(PLAN_ERROR_KEYS[rejectedValidation.planError])
-        : (result.error ?? t("workbench.error.notStarted"));
+    reviewClosedNotice = null;
+    reviewed = reviewInputs();
+    listingReview = buildListingReview(rows, Date.now(), myOrders, salesFloorPercent, ordersReady);
+  }
+
+  function closeReview(): void {
+    if (!sending) listingReview = null;
+  }
+
+  $effect(() => {
+    if (!listingReview || sending) return;
+    if (
+      (reviewed.loggedIn && !loggedIn) ||
+      (reviewed.session !== $marketSession && !$marketSession.loggedIn)
+    ) {
+      loggedIn = false;
+      ownUserName = null;
+      reviewClosedNotice = t("workbench.confirm.signedOut");
+    } else if (reviewed.runKey !== runKey) {
+      reviewClosedNotice = t("workbench.confirm.runChanged");
+    } else if (
+      reviewed.myOrders !== myOrders ||
+      reviewed.ordersReady !== ordersReady ||
+      reviewed.ordersBusy !== ordersBusy
+    ) {
+      reviewClosedNotice = t("workbench.confirm.ordersChanged");
+    } else {
+      return;
+    }
+    closeReview();
+  });
+
+  async function confirmListing(): Promise<void> {
+    if (!listingReview || sending || destroyed) return;
+    sending = true;
+    try {
+      const { plan, snapshot } = listingReviewSendArgs(listingReview, rows, safetyCtx, Date.now());
+      const result = await tradeInvoke("workbenchExecutePlan", plan, snapshot);
+      if (destroyed) return;
+      setWorkbenchState(result.state);
+      listingReview = null;
+      if (!result.started) {
+        rejectedValidation = result.validation ?? null;
+        lastError = rejectedValidation?.planError
+          ? t(PLAN_ERROR_KEYS[rejectedValidation.planError])
+          : (result.error ?? t("workbench.error.notStarted"));
+      }
+    } finally {
+      sending = false;
     }
   }
 
@@ -945,7 +951,10 @@
 
 <svelte:window onfocus={checkSignIn} />
 
-<ModalShell ariaLabel={t("workbench.title")} {onClose}>
+<ModalShell
+  ariaLabel={t("workbench.title")}
+  onClose={() => (listingReview ? closeReview() : onClose())}
+>
   <div
     class="detail-panel flex max-h-[88vh] w-[1180px] max-w-[95vw] flex-col overflow-hidden"
     data-bulk-sell-modal
@@ -982,7 +991,10 @@
       </div>
     </header>
 
-    <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
+    <div
+      class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3"
+      inert={listingReview !== null}
+    >
       {#if showLegend}
         <!-- Own scroll box: the legend is a reference list, so it must not push
              the queue it explains out of the modal body. -->
@@ -1430,7 +1442,13 @@
       onUntickUnpriced={untickUnpriced}
       onShowHeld={() => showItem(heldSelectedRows(rows, salesFloorPercent)[0])}
       onCancelRun={cancelRun}
-      onExecute={() => void executePlan()}
+      review={listingReview}
+      {reviewClosedNotice}
+      {separator}
+      {sending}
+      onBack={closeReview}
+      onConfirm={() => void confirmListing()}
+      onExecute={openReview}
     />
   </div>
 </ModalShell>
