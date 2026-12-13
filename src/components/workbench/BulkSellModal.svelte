@@ -26,6 +26,7 @@
   import {
     createApplyGeneration,
     createDebouncedRunner,
+    resolvePostMarketLoadAction,
   } from "../../lib/tradeWorkbench/liveApply.js";
   import { fetchRowBook } from "../../lib/tradeWorkbench/rowBook.js";
   import {
@@ -449,16 +450,28 @@
           if (book?.sell) markQueueMarketFetched();
         },
       });
-      if (destroyed) return;
+      const postLoadAction = () =>
+        resolvePostMarketLoadAction({
+          strategyId: liveConfig.id,
+          cancelled: marketAbort,
+          closed: destroyed,
+          inputsValid: pricingInputsValid,
+        });
+      const action = postLoadAction();
+      if (action === "none") return;
       marketFailedRowIds = summary.failedRowIds;
-      const config = liveConfig;
-      const ids = new Set(targets.map((target) => target.rowId));
       rowsAwaitingSalesBatch.clear();
-      if (pricingInputsValid && isMedianStrategy(config.id) && !marketAbort) {
-        await applyConfigToRows(config, ids, {
+      if (action === "apply-live") {
+        applyLive();
+        return;
+      }
+      const ids = new Set(targets.map((target) => target.rowId));
+      if (action === "apply-targets") {
+        await applyConfigToRows(liveConfig, ids, {
           isMarketCancelled: () => marketAbort,
           isSuperseded: liveApplyGeneration.current(),
         });
+        if (postLoadAction() === "apply-live") applyLive();
       } else {
         void loadSalesMedians(
           rowsMissingSalesReference(

@@ -2,7 +2,49 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createApplyGeneration,
   createDebouncedRunner,
+  resolvePostMarketLoadAction,
 } from "../../../../src/lib/tradeWorkbench/liveApply.js";
+
+describe("resolvePostMarketLoadAction", () => {
+  const input = {
+    strategyId: "median-48h",
+    cancelled: false,
+    closed: false,
+    inputsValid: true,
+  } as const;
+
+  it.each(["median-48h", "median-90d"] as const)(
+    "re-prices all rows with a book when a %s load is stopped",
+    (strategyId) => {
+      expect(resolvePostMarketLoadAction({ ...input, strategyId, cancelled: true })).toBe(
+        "apply-live",
+      );
+    },
+  );
+
+  it("does nothing when the modal has closed", () => {
+    expect(resolvePostMarketLoadAction({ ...input, closed: true, cancelled: true })).toBe("none");
+  });
+
+  it("applies pricing to the load targets when a median load completes", () => {
+    expect(resolvePostMarketLoadAction(input)).toBe("apply-targets");
+  });
+
+  it.each([false, true])(
+    "loads sales medians for a non-median strategy (cancelled: %s)",
+    (cancelled) => {
+      expect(
+        resolvePostMarketLoadAction({ ...input, strategyId: "match-cheapest", cancelled }),
+      ).toBe("load-sales-medians");
+    },
+  );
+
+  it("loads sales medians when pricing inputs are invalid", () => {
+    expect(resolvePostMarketLoadAction({ ...input, inputsValid: false })).toBe(
+      "load-sales-medians",
+    );
+  });
+});
 
 describe("createApplyGeneration", () => {
   it("cancels the previous apply when a new one starts", () => {

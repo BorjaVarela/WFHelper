@@ -1,3 +1,18 @@
+import { isMedianStrategy, type WorkbenchStrategyId } from "./pricingStrategies.js";
+
+export function resolvePostMarketLoadAction(input: {
+  strategyId: WorkbenchStrategyId;
+  cancelled: boolean;
+  closed: boolean;
+  inputsValid: boolean;
+}): "none" | "apply-live" | "apply-targets" | "load-sales-medians" {
+  if (input.closed) return "none";
+  if (input.inputsValid && isMedianStrategy(input.strategyId)) {
+    return input.cancelled ? "apply-live" : "apply-targets";
+  }
+  return "load-sales-medians";
+}
+
 interface DebouncedRunnerOptions {
   delayMs?: number;
   onPendingChange?: (pending: boolean) => void;
