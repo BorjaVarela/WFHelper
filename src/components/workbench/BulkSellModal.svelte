@@ -391,6 +391,7 @@
     try {
       const summary = await loadQueueMarketData(targets, {
         isCancelled: () => marketAbort,
+        isClosed: () => destroyed,
         fetchBook: fetchRowBook,
         onRow: (target, book) => {
           if (destroyed) return;

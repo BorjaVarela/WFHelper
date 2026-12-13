@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { buildSafetyContext, safeToList } from "../../../../src/lib/inventory/safetyRules.js";
 import {
@@ -1172,6 +1172,69 @@ describe("workbench market loading", () => {
     });
     expect(fetched).toEqual(["r0"]);
     expect(summary).toEqual({ loaded: 1, failedRowIds: [], cancelled: true });
+  });
+
+  it("discards an in-flight book when the modal closes", async () => {
+    let closed = false;
+    const rows = pricedRows(2);
+    const book = { sell: sellBook(10), buy: null };
+    let resolveBook!: (value: typeof book) => void;
+    const fetchBook = vi
+      .fn(async () => book)
+      .mockImplementationOnce(
+        () =>
+          new Promise<typeof book>((resolve) => {
+            resolveBook = resolve;
+          }),
+      );
+    const onRow = vi.fn();
+    const loading = loadQueueMarketData(rows, {
+      now: () => 0,
+      sleep: async () => {},
+      isClosed: () => closed,
+      fetchBook,
+      onRow,
+    });
+
+    expect(fetchBook).toHaveBeenCalledWith(rows[0]);
+    closed = true;
+    resolveBook(book);
+
+    expect(await loading).toEqual({ loaded: 0, failedRowIds: [], cancelled: true });
+    expect(fetchBook).toHaveBeenCalledTimes(1);
+    expect(onRow).not.toHaveBeenCalled();
+  });
+
+  it("delivers an in-flight book when Stop is requested", async () => {
+    let cancelled = false;
+    const rows = pricedRows(2);
+    const book = { sell: sellBook(10), buy: null };
+    let resolveBook!: (value: typeof book) => void;
+    const fetchBook = vi
+      .fn(async () => book)
+      .mockImplementationOnce(
+        () =>
+          new Promise<typeof book>((resolve) => {
+            resolveBook = resolve;
+          }),
+      );
+    const onRow = vi.fn();
+    const loading = loadQueueMarketData(rows, {
+      now: () => 0,
+      sleep: async () => {},
+      isCancelled: () => cancelled,
+      fetchBook,
+      onRow,
+    });
+
+    expect(fetchBook).toHaveBeenCalledWith(rows[0]);
+    cancelled = true;
+    resolveBook(book);
+
+    expect(await loading).toEqual({ loaded: 1, failedRowIds: [], cancelled: true });
+    expect(fetchBook).toHaveBeenCalledTimes(1);
+    expect(onRow).toHaveBeenCalledTimes(1);
+    expect(onRow).toHaveBeenCalledWith(rows[0], book);
   });
 
   it("records rows whose fetch returned no book and still advances progress", async () => {

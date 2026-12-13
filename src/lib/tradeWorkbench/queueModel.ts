@@ -412,6 +412,8 @@ interface QueueMarketLoadOptions<T extends MarketLoadRow> {
   onRow: (row: T, book: QueueMarketBook | null) => void;
   minIntervalMs?: number;
   isCancelled?: () => boolean;
+  /** Discard an in-flight result if the modal closed before it arrived. */
+  isClosed?: () => boolean;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
 }
@@ -454,6 +456,10 @@ export async function loadQueueMarketData<T extends MarketLoadRow>(
     }
     lastStartedAt = now();
     const book = await options.fetchBook(target);
+    if (options.isClosed?.()) {
+      summary.cancelled = true;
+      break;
+    }
     if (book?.sell) summary.loaded += 1;
     else summary.failedRowIds.push(target.rowId);
     options.onRow(target, book);
