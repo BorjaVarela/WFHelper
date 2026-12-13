@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { itemImageFirstSource } from "../lib/inventory/cardImage.js";
+  import {
+    itemImageFirstSource,
+    shouldRetryItemImageFallback,
+  } from "../lib/inventory/cardImage.js";
   import { reportPlaceholderIcon } from "../stores/devMode.js";
   import { tr } from "../lib/i18n.js";
   import { deImageFallbacks } from "../lib/deImageFallback.js";
@@ -13,6 +16,7 @@
   export let fallbackSrc: string | null = null;
 
   let lastSrc: string | null = null;
+  let lastFailedFallback: string | null = null;
   let failed = false;
   let useFormaFallback = false;
   let useFallbackSrc = false;
@@ -25,12 +29,17 @@
   $: if (src !== lastSrc) {
     // eslint-disable-next-line no-useless-assignment -- guard: lastSrc prevents re-firing until src changes again
     lastSrc = src;
+    lastFailedFallback = null;
     failed = false;
     useFormaFallback = false;
     useFallbackSrc = false;
   }
   // A caller's own fallback wins; otherwise DE's copy of an item texture the mirror lacks.
   $: secondSrc = fallbackSrc ?? (src ? ($deImageFallbacks.get(src) ?? null) : null);
+  $: if (shouldRetryItemImageFallback(failed, src, secondSrc, lastFailedFallback)) {
+    useFallbackSrc = true;
+    failed = false;
+  }
   $: effectiveSrc = useFallbackSrc
     ? secondSrc
     : useFormaFallback
@@ -58,6 +67,7 @@
       return;
     }
 
+    if (useFallbackSrc) lastFailedFallback = secondSrc;
     failed = true;
     const key = auditKey || alt;
     if (key) reportPlaceholderIcon(key);

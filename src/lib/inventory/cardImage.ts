@@ -19,6 +19,17 @@ export function itemImageFirstSource(src: string | null | undefined, alt: string
   return src || (/\bforma\b/i.test(alt) ? FORMA_ICON_URL : null);
 }
 
+/** True when a fallback that arrived after the image failed (its store was still
+ *  loading) is worth one try: new, not the failed source, not already failed. */
+export function shouldRetryItemImageFallback(
+  failed: boolean,
+  src: string | null,
+  secondSrc: string | null,
+  lastFailedFallback: string | null,
+): boolean {
+  return failed && !!secondSrc && secondSrc !== src && secondSrc !== lastFailedFallback;
+}
+
 /** ItemImage props for an inventory card or list row. The missing-icon filter
  *  reads the same props, so it cannot drift from what the card draws. */
 export function inventoryCardImage(item: CardImageItem): CardImageProps {
