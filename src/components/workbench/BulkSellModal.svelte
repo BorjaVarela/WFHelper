@@ -50,6 +50,7 @@
     filterQueueRows,
     heldSelectedRows,
     loadQueueMarketData,
+    loadSalesReferencesForApply,
     mergeQueueRows,
     planTotals,
     pricingLoadsPending,
@@ -58,6 +59,7 @@
     rowSafetyKey,
     rowsMissingSalesReference,
     rowsNeedingMarketData,
+    salesMedianWriteIds,
     setRowManualPrice,
     setRowQuantity,
     unpricedHiddenCount,
@@ -494,9 +496,10 @@
     salesLoads += 1;
     try {
       await token;
-      if (destroyed) return;
+      const writeIds = salesMedianWriteIds(ids, salesLoadTokens, token, stopped());
+      if (!writeIds.size) return;
       rows = rows.map((row) =>
-        salesLoadTokens.get(row.rowId) === token
+        writeIds.has(row.rowId)
           ? {
               ...row,
               salesMedian48h: workbenchMedianLoader.peek("median-48h", row)?.median ?? null,
@@ -533,14 +536,15 @@
       medianLoads += 1;
       try {
         if (config.id === "median-48h") {
-          const pending = new Set(targets.map((row) => salesLoadTokens.get(row.rowId)));
-          await Promise.all([
-            ...pending,
-            loadSalesMedians(
-              targets.filter((row) => !salesLoadTokens.has(row.rowId)),
-              isCancelled,
-            ),
-          ]);
+          await loadSalesReferencesForApply(targets, {
+            getCurrentTargets: () =>
+              rows.filter(
+                (row) => rowIds.has(row.rowId) && rowApplyTokens.get(row.rowId) === token,
+              ),
+            loadTokens: salesLoadTokens,
+            load: (pendingTargets) => loadSalesMedians(pendingTargets, isCancelled),
+            isCancelled,
+          });
         } else {
           await workbenchMedianLoader.load(config.id, targets, isCancelled);
         }

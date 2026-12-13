@@ -400,6 +400,37 @@ export function rowsMissingSalesReference(
   return rows.filter((row) => row.sellBook && row.salesMedian48h == null && !isLoading(row));
 }
 
+export function salesMedianWriteIds(
+  rowIds: readonly string[],
+  loadTokens: ReadonlyMap<string, Promise<void>>,
+  settledToken: Promise<void>,
+  stopped: boolean,
+): ReadonlySet<string> {
+  return new Set(stopped ? [] : rowIds.filter((id) => loadTokens.get(id) === settledToken));
+}
+
+export async function loadSalesReferencesForApply(
+  targets: readonly WorkbenchQueueRow[],
+  {
+    getCurrentTargets,
+    loadTokens,
+    load,
+    isCancelled,
+  }: {
+    getCurrentTargets: () => readonly WorkbenchQueueRow[];
+    loadTokens: ReadonlyMap<string, Promise<void>>;
+    load: (rows: WorkbenchQueueRow[]) => Promise<void>;
+    isCancelled: () => boolean;
+  },
+): Promise<void> {
+  const isLoading = (row: WorkbenchQueueRow) => loadTokens.has(row.rowId);
+  const pending = new Set(targets.map((row) => loadTokens.get(row.rowId)));
+  await Promise.all([...pending, load(targets.filter((row) => !isLoading(row)))]);
+  if (isCancelled()) return;
+  // A superseded load can settle before its workers reach every row.
+  await load(rowsMissingSalesReference(getCurrentTargets(), isLoading));
+}
+
 interface QueueMarketBook {
   sell: readonly PricingListing[] | null;
   buy: readonly PricingListing[] | null;

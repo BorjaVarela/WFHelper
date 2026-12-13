@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { buildSafetyContext, safeToList } from "../../../../src/lib/inventory/safetyRules.js";
+import { createApplyGeneration } from "../../../../src/lib/tradeWorkbench/liveApply.js";
+import { createMedianLoader } from "../../../../src/lib/tradeWorkbench/medianReference.js";
 import {
   acknowledgeRowOverride,
   acknowledgeSalesFloor,
@@ -22,6 +24,7 @@ import {
   filterQueueRows,
   heldSelectedRows,
   loadQueueMarketData,
+  loadSalesReferencesForApply,
   planTotals,
   pricingLoadsPending,
   relicSubtypeFor,
@@ -34,6 +37,7 @@ import {
   rowWarnings,
   rowsMissingSalesReference,
   rowsNeedingMarketData,
+  salesMedianWriteIds,
   selectionKeyFor,
   setRowManualPrice,
   setRowQuantity,
@@ -1083,6 +1087,93 @@ describe("workbench market loading", () => {
       (row) => row.rowId === loading.rowId,
     );
     expect(targets.map((row) => row.rowId)).toEqual([missing.rowId, unselected.rowId]);
+  });
+
+  it("lets only a completed sales load that still owns a row write its result", async () => {
+    const settledToken = Promise.resolve();
+    const replacementToken = Promise.resolve();
+    const loadTokens = new Map([
+      ["owned", settledToken],
+      ["reassigned", replacementToken],
+    ]);
+    const rowIds = ["owned", "reassigned", "cleared"];
+
+    await settledToken;
+
+    expect(salesMedianWriteIds(rowIds, loadTokens, settledToken, true).size).toBe(0);
+    expect([...salesMedianWriteIds(rowIds, loadTokens, settledToken, false)]).toEqual(["owned"]);
+  });
+
+  it("reloads rows from a superseded sales load before pricing with the newer offset", async () => {
+    let rows = pricedRows(2).map((row) => ({
+      ...row,
+      sellBook: sellBook(40),
+      manualPrice: null,
+    }));
+    let finishFirstFetch!: (median: number) => void;
+    const firstFetch = new Promise<number>((resolve) => {
+      finishFirstFetch = resolve;
+    });
+    const fetch48h = vi
+      .fn<(slug: string, rank: number | null) => Promise<number | null>>()
+      .mockReturnValueOnce(firstFetch)
+      .mockResolvedValueOnce(41)
+      .mockResolvedValueOnce(53);
+    const loader = createMedianLoader({ fetch48h, fetchHistory: vi.fn(), concurrency: 1 });
+    const loadTokens = new Map<string, Promise<void>>();
+    const generation = createApplyGeneration();
+    const strategy = "median-48h";
+
+    async function load(targets: WorkbenchQueueRow[], isCancelled: () => boolean) {
+      if (targets.length === 0) return;
+      const token = loader.load(strategy, targets, isCancelled);
+      const ids = targets.map((row) => row.rowId);
+      for (const id of ids) loadTokens.set(id, token);
+      try {
+        await token;
+        const writeIds = salesMedianWriteIds(ids, loadTokens, token, isCancelled());
+        rows = rows.map((row) =>
+          writeIds.has(row.rowId)
+            ? { ...row, salesMedian48h: loader.peek(strategy, row)?.median ?? null }
+            : row,
+        );
+      } finally {
+        for (const id of ids) {
+          if (loadTokens.get(id) === token) loadTokens.delete(id);
+        }
+      }
+    }
+
+    const oldCancelled = generation.start();
+    const oldTargets = vi.fn(() => rows);
+    const oldApply = loadSalesReferencesForApply(rows, {
+      getCurrentTargets: oldTargets,
+      loadTokens,
+      load: (targets) => load(targets, oldCancelled),
+      isCancelled: oldCancelled,
+    });
+    const newCancelled = generation.start();
+    const newApply = loadSalesReferencesForApply(rows, {
+      getCurrentTargets: () => rows,
+      loadTokens,
+      load: (targets) => load(targets, newCancelled),
+      isCancelled: newCancelled,
+    });
+
+    expect(fetch48h.mock.calls.map(([slug]) => slug)).toEqual(["item_0"]);
+    finishFirstFetch(40);
+    await Promise.all([oldApply, newApply]);
+
+    expect(oldTargets).not.toHaveBeenCalled();
+    expect(fetch48h.mock.calls.map(([slug]) => slug)).toEqual(["item_0", "item_0", "item_1"]);
+    expect(loadTokens.size).toBe(0);
+    expect(rows.map((row) => row.salesMedian48h)).toEqual([41, 53]);
+    const config = { id: strategy, offsetPlat: -2 } as const;
+    const prices = rows.map(
+      (row) =>
+        applyStrategy(row, config, null, undefined, loader.peek(strategy, row)).suggestion?.price,
+    );
+    expect(prices).toEqual([39, 51]);
   });
 
   it("targets every selected row with positive quantity and no order book", () => {
