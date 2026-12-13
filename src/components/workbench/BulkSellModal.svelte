@@ -1,8 +1,10 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from "svelte";
+  import { get } from "svelte/store";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
 
   import WorkbenchFooter from "./WorkbenchFooter.svelte";
+  import WorkbenchPricingBar, { FIELD_CLASS } from "./WorkbenchPricingBar.svelte";
   import WorkbenchQueueFilters from "./WorkbenchQueueFilters.svelte";
   import WorkbenchQueueTable from "./WorkbenchQueueTable.svelte";
   import WorkbenchReview from "./WorkbenchReview.svelte";
@@ -20,6 +22,11 @@
   import { inventorySelection } from "../../stores/inventorySelection.js";
   import { marketSession, setMarketViewState } from "../../stores/market.js";
   import { relicDb } from "../../stores/relics.js";
+  import {
+    isValidPricingField,
+    setWorkbenchPricing,
+    workbenchPricing,
+  } from "../../stores/workbenchPricing.js";
   import { safeToList, SAFETY_REASON_KEYS } from "../../lib/inventory/safetyRules.js";
   import { setRootOf } from "../../lib/inventory/fullSets.js";
   import { confirmWithDialog, invoke, tradeInvoke } from "../../lib/ipc.js";
@@ -35,7 +42,6 @@
     DEFAULT_DAMPING_RULE,
     isMedianStrategy,
     normalizeGuardPercent,
-    WORKBENCH_STRATEGY_IDS,
     type StrategyConfig,
   } from "../../lib/tradeWorkbench/pricingStrategies.js";
   import { workbenchMedianLoader } from "../../lib/tradeWorkbench/medianReference.js";
@@ -82,12 +88,11 @@
   } from "../../lib/tradeWorkbench/queueTable.js";
   import {
     markQueueMarketFetched,
-    readCachedQueuePricingSettings,
+    readCachedMarginCost,
     readCachedQueueRows,
-    writeCachedQueuePricingSettings,
+    writeCachedMarginCost,
     writeCachedQueueRows,
   } from "../../lib/tradeWorkbench/queueCache.js";
-  import { STRATEGY_KEYS } from "../../lib/tradeWorkbench/strategyLabels.js";
   import {
     stateAfterStart,
     summarizeRun,
@@ -116,14 +121,6 @@
     "duplicate-row-ids": "workbench.planError.duplicate-row-ids",
   };
 
-
-  const FIELD_CLASS =
-    "rounded-[var(--radius-md)] border border-[color:var(--ui-control-border)] " +
-    "bg-[var(--ui-control-bg)] px-2 py-1.5 text-sm text-text-primary outline-none " +
-    "focus:border-accent-dim";
-  const PRICING_FIELD_CLASS = FIELD_CLASS + " w-20 aria-[invalid=true]:border-danger!";
-  const LABEL_CLASS =
-    "flex flex-col gap-1 font-display text-xs uppercase tracking-[0.04em] text-text-muted";
 
   const safetyCtx = $derived($inventorySafetyContext);
 
@@ -157,14 +154,14 @@
   // Captured at init: the persist effect below flushes on mount, so it would
   // overwrite the cache with the empty starting rows before the async open reads it.
   const restoredRows = readCachedQueueRows();
-  const restoredPricing = readCachedQueuePricingSettings();
+  const restoredPricing = get(workbenchPricing);
   let queueBuilt = $state(false);
 
   let strategyId = $state(restoredPricing.strategyId);
   let percentOffset = $state(restoredPricing.percentOffset);
   let averageCount = $state(restoredPricing.averageCount);
   let averageThreshold = $state(restoredPricing.averageThreshold);
-  let marginCost = $state(restoredPricing.marginCost);
+  let marginCost = $state(readCachedMarginCost());
   let marginPercent = $state(restoredPricing.marginPercent);
   let medianOffset = $state(restoredPricing.medianOffset);
   let medianLoads = $state(0);
@@ -184,8 +181,8 @@
   let dampMinBelow = $state(restoredPricing.dampMinBelow);
   let dampMaxPercent = $state(restoredPricing.dampMaxPercent);
   let dampMaxPlat = $state(restoredPricing.dampMaxPlat);
-  let outlierPercentInput = $state(restoredPricing.outlierPercentInput);
-  let salesFloorPercentInput = $state(restoredPricing.salesFloorPercentInput);
+  let outlierPercentInput = $state<number | null | undefined>(restoredPricing.outlierPercent);
+  let salesFloorPercentInput = $state<number | null | undefined>(restoredPricing.salesFloorPercent);
 
   const salesFloorPercent = $derived(
     normalizeGuardPercent(salesFloorPercentInput, DEFAULT_SALES_FLOOR_PERCENT),
@@ -198,17 +195,39 @@
   });
 
   const liveConfig = $derived(strategyConfig());
-  // Books can arrive while a number input is temporarily empty.
-  const pricingInputsValid = $derived(
-    Object.entries(liveConfig).every(([key, value]) => key === "id" || Number.isFinite(value)) &&
-      [
-        dampMinBelow,
-        dampMaxPercent,
-        dampMaxPlat,
-        outlierPercentInput,
-        salesFloorPercentInput,
-      ].every(Number.isFinite),
-  );
+  // Books can arrive while a pricing input is invalid.
+  const pricingInputsValid = $derived.by(() => {
+    if (
+      !isValidPricingField("dampMinBelow", dampMinBelow) ||
+      !isValidPricingField("dampMaxPercent", dampMaxPercent) ||
+      !isValidPricingField("dampMaxPlat", dampMaxPlat) ||
+      !isValidPricingField("outlierPercent", outlierPercentInput) ||
+      !isValidPricingField("salesFloorPercent", salesFloorPercentInput)
+    ) {
+      return false;
+    }
+
+    const config = liveConfig;
+    switch (config.id) {
+      case "percent-offset":
+        return isValidPricingField("percentOffset", config.percent);
+      case "bounded-cheapest-average":
+        return (
+          isValidPricingField("averageCount", config.count) &&
+          isValidPricingField("averageThreshold", config.thresholdPercent)
+        );
+      case "target-margin":
+        return (
+          Number.isFinite(config.costPlat) &&
+          isValidPricingField("marginPercent", config.marginPercent)
+        );
+      case "median-48h":
+      case "median-90d":
+        return isValidPricingField("medianOffset", config.offsetPlat);
+      default:
+        return true;
+    }
+  });
   const pricingPending = $derived(
     pricingLoadsPending({
       medianLoads,
@@ -303,19 +322,19 @@
   });
 
   $effect(() => {
-    writeCachedQueuePricingSettings({
+    writeCachedMarginCost(marginCost);
+    setWorkbenchPricing({
       strategyId,
       percentOffset,
       averageCount,
       averageThreshold,
-      marginCost,
       marginPercent,
       medianOffset,
       dampMinBelow,
       dampMaxPercent,
       dampMaxPlat,
-      outlierPercentInput,
-      salesFloorPercentInput,
+      outlierPercent: outlierPercentInput,
+      salesFloorPercent: salesFloorPercentInput,
     });
   });
 
@@ -1148,149 +1167,20 @@
         </button>
       </div>
 
-      <div class="grid gap-3 md:grid-cols-2" data-workbench-strategy>
-        <fieldset
-          class="flex flex-wrap content-start items-end gap-3 rounded-[var(--radius-md)] border border-border p-3"
-        >
-          <legend class="px-1 font-display text-xs uppercase tracking-[0.06em] text-text-secondary">
-            {t("workbench.section.pricing")}
-          </legend>
-          <label class={LABEL_CLASS}>
-            {t("workbench.strategyLabel")}
-            <select class="{FIELD_CLASS} w-52" bind:value={strategyId}>
-              {#each WORKBENCH_STRATEGY_IDS as id (id)}
-                <option value={id}>{t(STRATEGY_KEYS[id])}</option>
-              {/each}
-            </select>
-          </label>
-          {#if strategyId === "percent-offset"}
-            <label class={LABEL_CLASS}>
-              {t("workbench.strategy.percentLabel")}
-              <input
-                class={PRICING_FIELD_CLASS}
-                type="number"
-                aria-invalid={!Number.isFinite(percentOffset)}
-                bind:value={percentOffset}
-              />
-            </label>
-          {:else if strategyId === "bounded-cheapest-average"}
-            <label class={LABEL_CLASS}>
-              {t("workbench.strategy.countLabel")}
-              <input
-                class={PRICING_FIELD_CLASS}
-                type="number"
-                min="1"
-                aria-invalid={!Number.isFinite(averageCount)}
-                bind:value={averageCount}
-              />
-            </label>
-            <label class={LABEL_CLASS}>
-              {t("workbench.strategy.thresholdLabel")}
-              <input
-                class={PRICING_FIELD_CLASS}
-                type="number"
-                min="0"
-                aria-invalid={!Number.isFinite(averageThreshold)}
-                bind:value={averageThreshold}
-              />
-            </label>
-          {:else if strategyId === "target-margin"}
-            <label class={LABEL_CLASS}>
-              {t("workbench.strategy.costLabel")}
-              <input
-                class={PRICING_FIELD_CLASS}
-                type="number"
-                min="0"
-                aria-invalid={!Number.isFinite(marginCost)}
-                bind:value={marginCost}
-              />
-            </label>
-            <label class={LABEL_CLASS}>
-              {t("workbench.strategy.marginLabel")}
-              <input
-                class={PRICING_FIELD_CLASS}
-                type="number"
-                aria-invalid={!Number.isFinite(marginPercent)}
-                bind:value={marginPercent}
-              />
-            </label>
-          {:else if isMedianStrategy(strategyId)}
-            <label class={LABEL_CLASS}>
-              {t("workbench.strategy.medianOffsetLabel")}
-              <input
-                class={PRICING_FIELD_CLASS}
-                type="number"
-                step="1"
-                data-workbench-median-offset
-                aria-invalid={!Number.isFinite(medianOffset)}
-                bind:value={medianOffset}
-              />
-            </label>
-          {/if}
-        </fieldset>
-
-        <fieldset
-          class="flex flex-wrap content-start items-end gap-3 rounded-[var(--radius-md)] border border-border p-3"
-        >
-          <legend class="px-1 font-display text-xs uppercase tracking-[0.06em] text-text-secondary">
-            {t("workbench.damping.title")}
-          </legend>
-          <label class={LABEL_CLASS}>
-            {t("workbench.damping.minBelow")}
-            <input
-              class={PRICING_FIELD_CLASS}
-              type="number"
-              min="0"
-              aria-invalid={!Number.isFinite(dampMinBelow)}
-              bind:value={dampMinBelow}
-            />
-          </label>
-          <label class={LABEL_CLASS}>
-            {t("workbench.damping.maxDropPercent")}
-            <input
-              class={PRICING_FIELD_CLASS}
-              type="number"
-              min="1"
-              aria-invalid={!Number.isFinite(dampMaxPercent)}
-              bind:value={dampMaxPercent}
-            />
-          </label>
-          <label class={LABEL_CLASS}>
-            {t("workbench.damping.maxDropPlat")}
-            <input
-              class={PRICING_FIELD_CLASS}
-              type="number"
-              min="1"
-              aria-invalid={!Number.isFinite(dampMaxPlat)}
-              bind:value={dampMaxPlat}
-            />
-          </label>
-          <label class={LABEL_CLASS} title={t("workbench.damping.outlierPercentHint")}>
-            {t("workbench.damping.outlierPercent")}
-            <input
-              class={PRICING_FIELD_CLASS}
-              type="number"
-              min="0"
-              max="99"
-              data-workbench-outlier-percent
-              aria-invalid={!Number.isFinite(outlierPercentInput)}
-              bind:value={outlierPercentInput}
-            />
-          </label>
-          <label class={LABEL_CLASS} title={t("workbench.damping.salesFloorPercentHint")}>
-            {t("workbench.damping.salesFloorPercent")}
-            <input
-              class={PRICING_FIELD_CLASS}
-              type="number"
-              min="0"
-              max="100"
-              data-workbench-sales-floor-percent
-              aria-invalid={!Number.isFinite(salesFloorPercentInput)}
-              bind:value={salesFloorPercentInput}
-            />
-          </label>
-        </fieldset>
-      </div>
+      <WorkbenchPricingBar
+        bind:strategyId
+        bind:percentOffset
+        bind:averageCount
+        bind:averageThreshold
+        bind:marginCost
+        bind:marginPercent
+        bind:medianOffset
+        bind:dampMinBelow
+        bind:dampMaxPercent
+        bind:dampMaxPlat
+        bind:outlierPercentInput
+        bind:salesFloorPercentInput
+      />
 
       <WorkbenchQueueTable
         totalCount={rows.length}
