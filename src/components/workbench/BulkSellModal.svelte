@@ -176,6 +176,7 @@
     minListingsBelow: dampMinBelow,
     maxDropPercent: dampMaxPercent,
     maxDropPlat: dampMaxPlat,
+    outlierPercent: DEFAULT_DAMPING_RULE.outlierPercent,
   });
 
   const queueFilter = $derived({

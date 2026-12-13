@@ -33,7 +33,7 @@ function ctx(sell: PricingListing[], overrides: Partial<PricingContext> = {}): P
   return { sellListings: sell, currentPrice: null, ...overrides };
 }
 
-const RULE: DampingRule = { minListingsBelow: 3, maxDropPercent: 10, maxDropPlat: 8 };
+const RULE: DampingRule = { ...DEFAULT_DAMPING_RULE, maxDropPercent: 10, maxDropPlat: 8 };
 
 describe("workbench pricing strategies", () => {
   it("offers every strategy exactly once in the picker list", () => {
@@ -176,6 +176,59 @@ describe("workbench pricing strategies", () => {
   });
 });
 
+describe("low listing outliers", () => {
+  const book = [listing(1), listing(60), listing(62), listing(65), listing(70)];
+  const twoLow = [listing(1, { userName: "second" }), ...book, listing(66)];
+
+  it.each([
+    { sell: book, ignored: 1 },
+    { sell: twoLow, ignored: 2 },
+    { sell: [listing(1), listing(60)], ignored: 1 },
+  ])("undercuts 60p after ignoring $ignored low listings (case %#)", ({ sell, ignored }) => {
+    const result = suggestPrice({ id: "cheapest-minus-one" }, ctx(sell));
+    expect(result.price).toBe(59);
+    expect(result.inputs).toMatchObject({ outliersIgnored: ignored, lowestIgnored: 1 });
+  });
+
+  it.each([[1], [50, 55, 60]])("keeps the cheapest listing at %ip", (first, ...rest) => {
+    const sell = [first, ...rest].map((price) => listing(price));
+    const result = suggestPrice({ id: "cheapest-minus-one" }, ctx(sell));
+    expect(result.inputs.cheapest).toBe(first);
+    expect(result.inputs).not.toHaveProperty("outliersIgnored");
+    expect(result.inputs).not.toHaveProperty("lowestIgnored");
+  });
+
+  it.each([0, -1, NaN, Infinity])("disables filtering at %s percent", (outlierPercent) => {
+    const result = suggestPrice({ id: "match-cheapest" }, ctx(book), { ...RULE, outlierPercent });
+    expect(result.price).toBe(1);
+    expect(result.inputs).not.toHaveProperty("outliersIgnored");
+  });
+
+  it("matches the cheapest remaining unit price", () => {
+    const result = suggestPrice({ id: "match-cheapest" }, ctx([listing(60), bulkListing(80, 80)]));
+    expect(result.price).toBe(60);
+    expect(result.inputs).toMatchObject({ listingsConsidered: 1, lowestIgnored: 1 });
+  });
+
+  it("bounds the average from the first remaining listing", () => {
+    const result = suggestPrice(
+      { id: "bounded-cheapest-average", count: 5, thresholdPercent: 5 },
+      ctx(book),
+    );
+    expect(result.price).toBe(61);
+    expect(result.inputs).toMatchObject({
+      listingsConsidered: 2,
+      cheapest: 60,
+      outliersIgnored: 1,
+    });
+  });
+
+  it("counts only remaining listings below the current price for damping", () => {
+    const result = suggestPrice({ id: "cheapest-minus-one" }, ctx(twoLow, { currentPrice: 70 }));
+    expect(result.inputs).toMatchObject({ listingsBelowCurrent: 4, outliersIgnored: 2 });
+  });
+});
+
 describe("downward damping guard", () => {
   it("does not damp without an existing listing", () => {
     const result = suggestPrice({ id: "match-cheapest" }, ctx([listing(10)]), RULE);
@@ -263,8 +316,9 @@ describe("median strategies", () => {
       ctx(OUTLIER_BOOK, { median: { median: 50, days: 20 } }),
     );
     expect(result.price).toBe(50);
-    expect(result.inputs.cheapest).toBe(1);
-    expect(result.inputs.listingsConsidered).toBe(3);
+    expect(result.inputs.cheapest).toBe(40);
+    expect(result.inputs.listingsConsidered).toBe(2);
+    expect(result.inputs.outliersIgnored).toBe(1);
     expect(result.inputs.median).toBe(50);
   });
 
