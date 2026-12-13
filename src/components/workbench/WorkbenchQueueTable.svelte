@@ -118,7 +118,7 @@
   <table class="w-full shrink-0 text-left text-sm tabular-nums" data-workbench-queue>
     <thead class="text-xs uppercase tracking-wide text-text-muted">
       <tr>
-        <th scope="col" class="sticky top-0 z-10 bg-surface-card px-2 py-1.5">
+        <th scope="col" class="sticky -top-3 z-10 bg-surface-card px-2 py-1.5">
           <input
             type="checkbox"
             data-workbench-select-all-header
@@ -137,7 +137,7 @@
           {@const active = sort.key === key}
           <th
             scope="col"
-            class="sticky top-0 z-10 bg-surface-card px-2 py-1.5"
+            class="sticky -top-3 z-10 bg-surface-card px-2 py-1.5"
             class:text-right={key !== "item" && key !== "status"}
             title={key === "have" ? t("workbench.table.haveHint") : undefined}
             aria-sort={active ? (sort.direction === "asc" ? "ascending" : "descending") : "none"}
@@ -154,7 +154,7 @@
             </button>
           </th>
         {/each}
-        <th scope="col" class="sticky top-0 z-10 bg-surface-card px-2 py-1.5"
+        <th scope="col" class="sticky -top-3 z-10 bg-surface-card px-2 py-1.5"
           >{t("workbench.table.protection")}</th
         >
       </tr>
