@@ -2022,7 +2022,7 @@
   "workbench.cancelling": "Cancelling after current order",
   "workbench.runProgress": "{done}/{total} orders placed",
   "workbench.lastRunAt": "Last run, finished {at}",
-  "workbench.marketProgress": "Prices loaded: {done} of {total}",
+  "workbench.marketProgress": "Checked prices: {done} of {total}",
   "workbench.stopLoadingMarket": "Stop loading",
   "workbench.marketFailed": "{count} rows have no market data and stay unlisted",
   "workbench.error.overCap": "Selection exceeds the per-run limit of {cap} rows",

@@ -2002,7 +2002,7 @@
   "workbench.cancelling": "当前挂单完成后取消",
   "workbench.runProgress": "已完成 {done}/{total} 个挂单",
   "workbench.lastRunAt": "上次运行，完成于 {at}",
-  "workbench.marketProgress": "已加载价格：{done}/{total}",
+  "workbench.marketProgress": "已查询价格：{done}/{total}",
   "workbench.stopLoadingMarket": "停止加载",
   "workbench.marketFailed": "{count} 行没有市场数据，无法上架",
   "workbench.error.overCap": "所选超出单次执行上限 {cap} 行",

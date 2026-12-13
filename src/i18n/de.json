@@ -2002,7 +2002,7 @@
   "workbench.cancelling": "Abbruch nach aktuellem Angebot",
   "workbench.runProgress": "{done}/{total} Angebote platziert",
   "workbench.lastRunAt": "Letzter Lauf, beendet {at}",
-  "workbench.marketProgress": "Preise geladen: {done} von {total}",
+  "workbench.marketProgress": "Preise geprüft: {done} von {total}",
   "workbench.stopLoadingMarket": "Laden stoppen",
   "workbench.marketFailed": "{count} Zeilen haben keine Marktdaten und bleiben ungelistet",
   "workbench.error.overCap": "Auswahl überschreitet das Limit von {cap} Zeilen pro Lauf",
