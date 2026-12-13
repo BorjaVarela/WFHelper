@@ -175,7 +175,7 @@
   </td>
   <td class="text-right">
     <input
-      class="{FIELD_CLASS} w-20"
+      class="{FIELD_CLASS} w-20 placeholder:text-text-secondary"
       type="number"
       min="1"
       aria-label={t("workbench.table.price")}
@@ -240,17 +240,17 @@
       >
         {t(isLocked ? "workbench.safety.locked" : "workbench.safety.lock")}
       </button>
-      <!-- No placeholder: "spare"/"Reserve" clip inside the field, so the label
-         lives in the tooltip and the accessible name instead. -->
-      <input
-        class="{FIELD_CLASS} w-16"
-        type="number"
-        min="0"
-        aria-label={t("workbench.safety.sparePlaceholder")}
-        title={t("workbench.safety.spareHint")}
-        value={spareOverride ?? ""}
-        onchange={(event) => onSpare(row, numberInput(event))}
-      />
+      <label class="flex items-center gap-1 text-text-muted">
+        {t("workbench.safety.sparePlaceholder")}
+        <input
+          class="{FIELD_CLASS} w-12"
+          type="number"
+          min="0"
+          title={t("workbench.safety.spareHint")}
+          value={spareOverride ?? ""}
+          onchange={(event) => onSpare(row, numberInput(event))}
+        />
+      </label>
       {#if canSetKeep}
         <button
           type="button"
