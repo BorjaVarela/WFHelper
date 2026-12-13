@@ -22,12 +22,15 @@ import {
   filterQueueRows,
   heldSelectedRows,
   loadQueueMarketData,
+  overrideNeededCount,
   planTotals,
   pricingLoadsPending,
   relicSubtypeFor,
+  resolveListBlockedReason,
   resolveQueueSlug,
   rowBelowSalesFloor,
   rowHeldBySalesFloor,
+  rowListedUnchanged,
   rowNeedsOverride,
   rowSafetyKey,
   rowSalesFloorUnchecked,
@@ -120,6 +123,57 @@ function pricedRows(count: number): WorkbenchQueueRow[] {
   }
   return rows;
 }
+
+it("reports the highest-priority listing blocker until all blockers clear", () => {
+  const input = {
+    reviewRequired: true,
+    running: true,
+    loggedIn: false,
+    ordersBusy: true,
+    ordersReady: false,
+    marketBusy: true,
+    marketDone: 12,
+    marketTotal: 20,
+    pricingPending: true,
+    unpricedCount: 3,
+    eligibleCount: 0,
+    selectedCount: 7,
+    heldCount: 2,
+    overrideNeededCount: 1,
+    unchangedCount: 4,
+  };
+  const reason = () => resolveListBlockedReason(input);
+  expect(reason()).toEqual({ kind: "review-required" });
+  input.reviewRequired = false;
+  expect(reason()).toEqual({ kind: "running" });
+  input.running = false;
+  expect(reason()).toEqual({ kind: "signed-out" });
+  input.loggedIn = true;
+  expect(reason()).toEqual({ kind: "reading-orders" });
+  input.ordersBusy = false;
+  expect(reason()).toEqual({ kind: "orders-unreadable" });
+  input.ordersReady = true;
+  expect(reason()).toEqual({ kind: "pricing", done: 12, total: 20 });
+  input.marketBusy = false;
+  expect(reason()).toEqual({ kind: "pricing" });
+  input.pricingPending = false;
+  expect(resolveListBlockedReason({ ...input, marketBusy: true })).toEqual({
+    kind: "pricing",
+    done: 12,
+    total: 20,
+  });
+  expect(reason()).toEqual({ kind: "unpriced", count: 3 });
+  input.unpricedCount = 0;
+  expect(reason()).toEqual({
+    kind: "nothing-to-list",
+    selectedCount: 7,
+    heldCount: 2,
+    overrideNeededCount: 1,
+    unchangedCount: 4,
+  });
+  input.eligibleCount = 1;
+  expect(reason()).toBeNull();
+});
 
 describe("workbench queue selection", () => {
   it("builds rows only for catalog-resolvable items and defaults qty to safe", () => {
@@ -215,8 +269,7 @@ describe("workbench queue selection", () => {
     expect(row.suggestion?.price).toBe(28);
     row = { ...row, selected: true };
 
-    const { plan, overCap } = buildPlanFromRows([row], 1000);
-    expect(overCap).toBe(false);
+    const { plan } = buildPlanFromRows([row], 1000);
     expect(plan.rows).toHaveLength(1);
     expect(plan.rows[0]).toMatchObject({
       mode: "update",
@@ -305,6 +358,15 @@ describe("workbench queue selection", () => {
     expect(buildPlanFromRows([overriding, unselected], 1).plan.rows).toHaveLength(0);
 
     const acked = acknowledgeRowOverride(overriding, 5);
+    expect(
+      overrideNeededCount([
+        overriding,
+        acked,
+        { ...overriding, selected: false },
+        { ...overriding, quantity: 0 },
+        { ...unselected, selected: true },
+      ]),
+    ).toBe(1);
     const { plan } = buildPlanFromRows([acked, unselected], 1);
     expect(plan.rows).toHaveLength(1);
     expect(plan.rows[0].override).toEqual({
@@ -313,18 +375,67 @@ describe("workbench queue selection", () => {
     });
   });
 
-  it("flags a selection larger than the per-run cap without truncating", () => {
-    const rows = pricedRows(WORKBENCH_MAX_ROWS_PER_RUN + 1);
-    const { plan, overCap } = buildPlanFromRows(rows, 1);
-    expect(overCap).toBe(true);
-    expect(plan.rows).toHaveLength(WORKBENCH_MAX_ROWS_PER_RUN + 1);
-    expect(planTotals(rows).rows).toBe(WORKBENCH_MAX_ROWS_PER_RUN + 1);
+  it("skips matching live orders only when orders are ready", () => {
+    const row = {
+      ...pricedRows(1)[0],
+      manualPrice: null,
+      existingOrder: { id: "live", platinum: 30, quantity: 5, perTrade: 1 },
+    };
+    expect(rowListedUnchanged(row, true)).toBe(true);
+    expect(rowListedUnchanged(row, false)).toBe(false);
+    expect(buildPlanFromRows([row], 1, [], undefined, true).plan.rows).toEqual([]);
+    expect(buildPlanFromRows([row], 1, [], undefined, false).plan.rows).toHaveLength(1);
+    expect(planTotals([row], undefined, false)).toMatchObject({ rows: 1, unchangedRows: 0 });
+    expect(
+      planTotals(
+        [row, { ...row, selected: false }, { ...row, verdict: { ...row.verdict, safe: 0 } }],
+        undefined,
+        true,
+      ),
+    ).toMatchObject({ rows: 0, unchangedRows: 1, updateRows: 0, units: 0, platinum: 0 });
+  });
+
+  it("sends quantity-only and price-only updates", () => {
+    const [first, second] = pricedRows(2);
+    const existingOrder = { id: "live", platinum: 5, quantity: 2, perTrade: 1 };
+    const rows = [
+      { ...first, existingOrder },
+      { ...second, manualPrice: 8, existingOrder: { ...existingOrder, id: "other", quantity: 5 } },
+    ];
+    expect(buildPlanFromRows(rows, 1, [], undefined, true).plan.rows).toMatchObject([
+      { mode: "update", quantity: 5, platinum: 5 },
+      { mode: "update", quantity: 5, platinum: 8 },
+    ]);
+  });
+
+  it("takes the first 100 eligible rows in table order and totals only that batch", () => {
+    const rows = pricedRows(104).reverse();
+    const existingOrder = { id: "live", platinum: 5, quantity: 5, perTrade: 1 };
+    rows[0].existingOrder = existingOrder;
+    rows[1].selected = false;
+    rows[2].existingOrder = { ...existingOrder, id: "other", quantity: 2 };
+    rows[2].manualPrice = 8;
+    rows[102].manualPrice = 100;
+    rows[103].existingOrder = { ...existingOrder, id: "later", quantity: 1 };
+    const { plan, eligibleCount, remaining } = buildPlanFromRows(rows, 1, [], undefined, true);
+    expect(plan.rows.map((row) => row.rowId)).toEqual(rows.slice(2, 102).map((row) => row.rowId));
+    expect(eligibleCount).toBe(102);
+    expect(remaining).toBe(2);
+    expect(planTotals(rows, undefined, true)).toEqual({
+      rows: 102,
+      unchangedRows: 1,
+      batchRows: 100,
+      newRows: 99,
+      updateRows: 1,
+      units: 500,
+      platinum: 99 * 5 * 5 + 5 * 8,
+    });
   });
 
   it("accepts a selection of exactly the per-run cap", () => {
     expect(WORKBENCH_MAX_ROWS_PER_RUN).toBe(100);
-    const { plan, overCap } = buildPlanFromRows(pricedRows(WORKBENCH_MAX_ROWS_PER_RUN), 1);
-    expect(overCap).toBe(false);
+    const { plan, remaining } = buildPlanFromRows(pricedRows(WORKBENCH_MAX_ROWS_PER_RUN), 1);
+    expect(remaining).toBe(0);
     expect(plan.rows).toHaveLength(WORKBENCH_MAX_ROWS_PER_RUN);
   });
 
@@ -603,6 +714,10 @@ describe("sales floor", () => {
     expect(buildPlanFromRows(rows, 1).plan.rows).toMatchObject([{ rowId: "r1", platinum: 80 }]);
     expect(planTotals(rows)).toEqual({
       rows: 1,
+      batchRows: 1,
+      newRows: 1,
+      updateRows: 0,
+      unchangedRows: 0,
       units: normal.quantity,
       platinum: 80 * normal.quantity,
     });

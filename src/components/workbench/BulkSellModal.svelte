@@ -213,7 +213,7 @@
   const noPriceHidden = $derived(unpricedHiddenCount(rows, queueFilter));
   const selectedCount = $derived(rows.filter((row) => row.selected).length);
 
-  const totals = $derived(planTotals(rows, salesFloorPercent));
+  const totals = $derived(planTotals(rows, salesFloorPercent, ordersReady));
   const heldCount = $derived(heldSelectedRows(rows, salesFloorPercent).length);
   const uncheckedSalesCount = $derived(
     rows.filter(
@@ -549,12 +549,8 @@
     preview = null;
     const token = ++previewToken;
     const now = Date.now();
-    const { plan, overCap } = buildPlanFromRows(rows, now, myOrders, salesFloorPercent);
+    const { plan } = buildPlanFromRows(rows, now, myOrders, salesFloorPercent, ordersReady);
     const held = heldCount;
-    if (overCap) {
-      lastError = t("workbench.error.overCap", { cap: WORKBENCH_MAX_ROWS_PER_RUN });
-      return;
-    }
     const planRowIds = new Set(plan.rows.map((row) => row.rowId));
     const snapshot = captureSafetySnapshot(
       rows.filter((row) => planRowIds.has(row.rowId)),
@@ -575,12 +571,10 @@
     if (pricingPending) return;
     lastError = null;
     const now = Date.now();
-    const { plan, overCap } = buildPlanFromRows(rows, now, myOrders, salesFloorPercent);
+    const { plan } = buildPlanFromRows(rows, now, myOrders, salesFloorPercent, ordersReady);
     const held = heldCount;
-    if (plan.rows.length === 0 || overCap) {
-      lastError = overCap
-        ? t("workbench.error.overCap", { cap: WORKBENCH_MAX_ROWS_PER_RUN })
-        : t("workbench.error.emptyPlan");
+    if (plan.rows.length === 0) {
+      lastError = t("workbench.error.emptyPlan");
       return;
     }
     const prices = plan.rows.map((row) => row.platinum);
