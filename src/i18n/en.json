@@ -2365,6 +2365,7 @@
   "syndicates.dailyLeft": "{amount} left today",
   "syndicates.dailySpent": "{amount} left today · resets in {time}",
   "syndicates.synthesisTarget": "Synthesis target",
+  "syndicates.synthesisTargetNamed": "Synthesis target: {name}",
   "syndicates.scanned": "{count} of {required} scanned",
   "syndicates.accepted": "Accepted",
   "syndicates.notAccepted": "Not accepted",
