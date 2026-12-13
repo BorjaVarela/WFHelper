@@ -132,6 +132,7 @@ export function createOfflineScenario(
         status: 200,
         body: [],
       },
+      { pattern: "^https://(?:data|cdn)\\.jsdelivr\\.(?:com|net)/", status: 503, body: {} },
       { pattern: "^https://assets\\.wfhelper\\.com/", status: 404, body: {} },
       { pattern: "^https://browse\\.wf/arbys\\.txt$", status: 503, body: {} },
       {
@@ -162,6 +163,7 @@ export function createOfflineScenario(
   );
   return {
     entryPoint,
+    now,
     async onPage(page: Page): Promise<void> {
       await page.clock.setFixedTime(new Date(now));
     },
