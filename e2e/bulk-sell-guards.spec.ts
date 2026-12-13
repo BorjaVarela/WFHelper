@@ -70,7 +70,7 @@ test.describe("Bulk sell price guards", () => {
     await page.locator("[data-workbench-select-all]").click();
     await page.locator("[data-workbench-load-market]").click();
     await expect(row.getByText(/^59p \(\d+%\)/)).toBeVisible({ timeout: 30_000 });
-    await expect(row.getByText("48h median 150p", { exact: true })).toBeVisible({
+    await expect(row.getByText("48h avg sale 150p", { exact: true })).toBeVisible({
       timeout: 30_000,
     });
   });

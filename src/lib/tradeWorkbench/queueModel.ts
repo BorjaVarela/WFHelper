@@ -75,7 +75,7 @@ export interface WorkbenchQueueRow {
   existingOrder: { id: string; platinum: number; quantity: number; perTrade: number } | null;
   market: WorkbenchMarketInfo | null;
   sellBook: readonly PricingListing[] | null;
-  /** Median sale price per unit over the last 48 hours. */
+  /** 48h volume-weighted average sale price per unit; the price source calls it median. */
   salesMedian48h: number | null;
   salesFloorAcknowledgedPrice: number | null;
   suggestion: PriceSuggestion | null;

@@ -25,7 +25,7 @@ describe("suggestionTooltip", () => {
       listingsBelowCurrent: 0,
     };
     expect(suggestionTooltip({ ...suggestion, inputs }, t)).toBe(
-      "Lowest 59p from 4 listings · ignored 1 listing at 1p · 48h median 64p · current 70p · 0 below current price",
+      "Lowest 59p from 4 listings · ignored 1 listing at 1p · 48h avg sale 64p · current 70p · 0 below current price",
     );
   });
 
