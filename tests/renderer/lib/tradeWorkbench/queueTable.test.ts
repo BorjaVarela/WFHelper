@@ -274,30 +274,53 @@ describe("activeRunRows", () => {
     ],
   };
 
-  it("returns an empty map for missing runs or finished runs without failures", () => {
-    expect(activeRunRows(undefined)).toEqual(new Map());
-    expect(activeRunRows(null)).toEqual(new Map());
-    expect(activeRunRows({ ...run, finishedAt: 2 })).toEqual(new Map());
-  });
-
-  it("keeps only failures visible alongside finished results", () => {
-    const failure: WorkbenchRowProgress = {
-      ...run.rows[1],
-      status: "failed",
-      errorCode: "network",
-    };
-    expect(activeRunRows({ ...run, finishedAt: 2, rows: [run.rows[0], failure] })).toEqual(
-      new Map([[failure.rowId, failure]]),
-    );
-  });
-
-  it("keys an unfinished run's rows by row ID", () => {
-    expect(activeRunRows(run)).toEqual(
+  it("keeps only completed results if a run stops mid-order", () => {
+    expect(activeRunRows(undefined, true)).toEqual(new Map());
+    expect(activeRunRows(null, true)).toEqual(new Map());
+    expect(activeRunRows(run, false)).toEqual(
       new Map([
         ["r0", run.rows[0]],
         ["r1", run.rows[1]],
       ]),
     );
+    expect([...activeRunRows({ ...run, finishedAt: 2 }, true).keys()]).toEqual(["r0"]);
+  });
+
+  it.each(["failed", "blocked"] as const)("keeps %s visible until dismissal", (status) => {
+    const failure: WorkbenchRowProgress = {
+      ...run.rows[1],
+      status,
+      errorCode: "network",
+    };
+    const finished = { ...run, finishedAt: 2, rows: [failure] };
+    const queued = row(failure.rowId, { itemName: failure.itemName });
+    expect(rowStatus(queued, { ...ctx, runRows: activeRunRows(finished, true) })).toEqual({
+      kind: "failed",
+      progress: failure,
+    });
+    expect(rowStatus(queued, { ...ctx, runRows: activeRunRows(finished, false) })).toEqual({
+      kind: "new",
+      price: 61,
+    });
+  });
+
+  it.each([
+    ["done", "placed"],
+    ["cancelled", "cancelled"],
+  ] as const)("shows %s only on the matching unticked row after completion", (status, kind) => {
+    const result = { ...run.rows[0], status };
+    const queued = row(result.rowId, { itemName: result.itemName, selected: false });
+    const running = { ...run, rows: [result, run.rows[1]] };
+    const finished = { ...running, finishedAt: 2 };
+    const shown = { ...ctx, runRows: activeRunRows(finished, true) };
+    const ticked = { ...queued, selected: true };
+    expect(rowStatus(ticked, { ...ctx, runRows: activeRunRows(running, false) })).toEqual({ kind });
+    expect(rowStatus(queued, shown)).toEqual({ kind });
+    expect(rowStatus(ticked, shown)).toEqual({ kind: "new", price: 61 });
+    expect(rowStatus({ ...queued, itemName: "Replacement" }, shown)).toEqual({ kind: "unticked" });
+    expect(rowStatus(queued, { ...ctx, runRows: activeRunRows(finished, false) })).toEqual({
+      kind: "unticked",
+    });
   });
 });
 
@@ -389,15 +412,21 @@ describe("rowStatus and queueRowStatusText", () => {
     expect(rowStatus(queued, { ...ctx, runRows })).toEqual({ kind: "new", price: 61 });
   });
 
-  it("shows the current queue status after a run finishes", () => {
+  it("switches from placed to update when re-ticked after a run", () => {
     const queued = row("r0", { existingOrder: order });
-    const runRows = activeRunRows({
-      planId: "plan",
-      startedAt: 1,
-      finishedAt: 2,
-      rows: [{ rowId: queued.rowId, itemName: queued.itemName, status: "done" }],
-    });
+    const runRows = activeRunRows(
+      {
+        planId: "plan",
+        startedAt: 1,
+        finishedAt: 2,
+        rows: [{ rowId: queued.rowId, itemName: queued.itemName, status: "done" }],
+      },
+      true,
+    );
 
+    expect(rowStatus({ ...queued, selected: false }, { ...ctx, runRows })).toEqual({
+      kind: "placed",
+    });
     expect(rowStatus(queued, { ...ctx, runRows })).toEqual({ kind: "update", from: 59, to: 61 });
   });
 });

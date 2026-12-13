@@ -71,10 +71,20 @@ async function openQueue(page: Page) {
 async function openPricedQueue(page: Page) {
   const row = await openQueue(page);
 
-  await expect(row.getByText(/^59p \(\d+%\)/)).toBeVisible({ timeout: 30_000 });
-  await expect(row.getByText("48h avg sale 150p", { exact: true })).toBeVisible({
+  await expect(row.locator("[data-workbench-price]")).toHaveAttribute("placeholder", "59", {
     timeout: 30_000,
   });
+  await expect(row.getByRole("cell", { name: "150p", exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  const label = row
+    .locator("label")
+    .filter({ has: page.locator("[data-workbench-confirm-sales]") });
+  await expect(label).toHaveText("List anyway");
+  await expect(label).toHaveAttribute(
+    "title",
+    "The price is below 60% of the 48h average sale (150p)",
+  );
   return row;
 }
 
@@ -170,8 +180,14 @@ test.describe("Bulk sell review", () => {
     const results = footer.locator("[data-workbench-run-results]");
     await expect(results.getByRole("status")).toHaveText("1 placed");
     await expect(row.locator("[data-workbench-select]")).not.toBeChecked();
+    const status = row.locator("[data-workbench-row-status]");
+    await expect(status).toHaveText("Placed");
     await expect(strip).toHaveCount(0);
     await capture(page, "run-results");
+
+    await results.locator("[data-workbench-run-dismiss]").click();
+    await expect(results).toBeHidden();
+    await expect(status).toHaveText("Not ticked");
   });
 
   test("a failed order stays ticked and says what to do", async () => {
@@ -205,5 +221,6 @@ test.describe("Bulk sell review", () => {
 
     await results.locator("[data-workbench-run-dismiss]").click();
     await expect(results).toBeHidden();
+    await expect(row.locator("[data-workbench-row-status]")).toHaveText("New at 59p");
   });
 });

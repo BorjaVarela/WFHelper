@@ -12,11 +12,14 @@ import {
 } from "./queueModel.js";
 import { runErrorText } from "./runResults.js";
 
+type RunRow = WorkbenchRowProgress & { untickedOnly?: boolean };
+export type RunRows = ReadonlyMap<string, RunRow>;
+
 interface QueueTableContext {
   salesFloorPercent: number;
   ordersReady: boolean;
   checkingPriceIds: ReadonlySet<string>;
-  runRows?: ReadonlyMap<string, WorkbenchRowProgress>;
+  runRows?: RunRows;
 }
 
 export type QueueSortKey =
@@ -94,18 +97,23 @@ export function attentionSnapshot(
 
 export function activeRunRows(
   run: WorkbenchRunProgress | null | undefined,
-): Map<string, WorkbenchRowProgress> {
-  if (!run) return new Map();
-  const rows =
-    run.finishedAt == null
-      ? run.rows
-      : run.rows.filter((row) => row.status === "failed" || row.status === "blocked");
-  return new Map(rows.map((row) => [row.rowId, row]));
+  showResults: boolean,
+): RunRows {
+  const rows = new Map<string, RunRow>();
+  if (!run || (run.finishedAt != null && !showResults)) return rows;
+  for (const row of run.rows) {
+    if (run.finishedAt == null || row.status === "failed" || row.status === "blocked") {
+      rows.set(row.rowId, row);
+    } else if (row.status === "done" || row.status === "cancelled") {
+      rows.set(row.rowId, { ...row, untickedOnly: true });
+    }
+  }
+  return rows;
 }
 
 export function rowStatus(row: WorkbenchQueueRow, ctx: QueueTableContext): QueueRowStatus {
   const progress = ctx.runRows?.get(row.rowId);
-  if (progress?.itemName === row.itemName) {
+  if (progress?.itemName === row.itemName && !(progress.untickedOnly && row.selected)) {
     switch (progress.status) {
       case "pending":
         return { kind: "waiting" };

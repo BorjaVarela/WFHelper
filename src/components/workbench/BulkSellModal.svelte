@@ -953,6 +953,7 @@
   const runSummary = $derived(run ? summarizeRun(run) : null);
   let startedRunPlanId = $state<string | null>(null);
   let dismissedRunPlanId = $state<string | null>(null);
+  const runDismissed = $derived(run?.planId === dismissedRunPlanId);
   let untickedRunPlanId: string | null = null;
   let watchedRunPlanId: string | null = null;
   let refreshedRunPlanId: string | null = null;
@@ -1165,7 +1166,7 @@
         {selectFiltered}
         {pricingSettled}
         pricesStale={!pricingInputsValid}
-        runRows={activeRunRows(run?.planId === dismissedRunPlanId ? null : run)}
+        runRows={activeRunRows(run, !runDismissed)}
         {ordersReady}
         inventorySafety={$inventorySafety}
         {t}
@@ -1201,7 +1202,7 @@
       {run}
       {runSummary}
       startedHere={run?.planId === startedRunPlanId}
-      dismissed={run?.planId === dismissedRunPlanId}
+      dismissed={runDismissed}
       onDismiss={() => (dismissedRunPlanId = run?.planId ?? null)}
       {running}
       cancelling={mainState?.phase === "cancelling"}

@@ -232,14 +232,17 @@
       </label>
     {/if}
     {#if median != null && rowBelowSalesFloor(row, salesFloorPercent)}
-      <label class="flex items-center gap-1 text-xs text-danger">
+      <label
+        class="flex items-center gap-1 text-xs text-danger"
+        title={t("workbench.row.confirmSalesHint", { percent: salesFloorPercent, median })}
+      >
         <input
           type="checkbox"
           checked={!rowHeldBySalesFloor(row, salesFloorPercent)}
           data-workbench-confirm-sales
           onchange={(event) => onconfirmsales(row, event.currentTarget.checked)}
         />
-        {t("workbench.row.confirmSales", { median })}
+        {t("workbench.row.confirmSales")}
       </label>
     {/if}
   </td>

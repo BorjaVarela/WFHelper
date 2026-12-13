@@ -1,11 +1,11 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import type { WorkbenchRowProgress } from "../../../config/shared/tradeWorkbenchTypes.js";
   import {
     applyFrozenOrder,
     rowStatus,
     sortQueueRowIds,
     type QueueSort,
+    type RunRows,
   } from "../../lib/tradeWorkbench/queueTable.js";
   import type { Translator } from "../../lib/i18n.js";
   import { setRootOf } from "../../lib/inventory/fullSets.js";
@@ -24,7 +24,7 @@
     selectFiltered: (next: (row: QueueRow) => boolean) => void;
     pricingSettled: boolean;
     pricesStale: boolean;
-    runRows: ReadonlyMap<string, WorkbenchRowProgress>;
+    runRows: RunRows;
     ordersReady: boolean;
     inventorySafety: InventorySafetySettings;
     t: Translator;
