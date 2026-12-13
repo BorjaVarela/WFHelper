@@ -401,12 +401,26 @@ export function rowsMissingSalesReference(
 }
 
 export function salesMedianWriteIds(
-  rowIds: readonly string[],
+  loadedIds: Iterable<string>,
   loadTokens: ReadonlyMap<string, Promise<void>>,
   settledToken: Promise<void>,
-  stopped: boolean,
+  closed: boolean,
 ): ReadonlySet<string> {
-  return new Set(stopped ? [] : rowIds.filter((id) => loadTokens.get(id) === settledToken));
+  return new Set(closed ? [] : [...loadedIds].filter((id) => loadTokens.get(id) === settledToken));
+}
+
+export function rowsNeedingSalesMedianReload(
+  rows: readonly WorkbenchQueueRow[],
+  settledIds: ReadonlySet<string>,
+  isLoading: (row: WorkbenchQueueRow) => boolean,
+  stopped: boolean,
+  closed: boolean,
+): WorkbenchQueueRow[] {
+  if (closed || !stopped) return [];
+  return rowsMissingSalesReference(
+    rows.filter((row) => settledIds.has(row.rowId)),
+    isLoading,
+  );
 }
 
 export async function loadSalesReferencesForApply(
@@ -427,8 +441,10 @@ export async function loadSalesReferencesForApply(
   const pending = new Set(targets.map((row) => loadTokens.get(row.rowId)));
   await Promise.all([...pending, load(targets.filter((row) => !isLoading(row)))]);
   if (isCancelled()) return;
-  // A superseded load can settle before its workers reach every row.
-  await load(rowsMissingSalesReference(getCurrentTargets(), isLoading));
+  // A superseded load can start a retry as its tokens clear.
+  const currentTargets = getCurrentTargets();
+  const retrying = new Set(currentTargets.map((row) => loadTokens.get(row.rowId)));
+  await Promise.all([...retrying, load(rowsMissingSalesReference(currentTargets, isLoading))]);
 }
 
 interface QueueMarketBook {

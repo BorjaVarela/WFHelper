@@ -63,6 +63,7 @@
     rowSafetyKey,
     rowsMissingSalesReference,
     rowsNeedingMarketData,
+    rowsNeedingSalesMedianReload,
     salesMedianWriteIds,
     setRowManualPrice,
     setRowQuantity,
@@ -509,28 +510,32 @@
 
   async function loadSalesMedians(targets: QueueRow[], isCancelled?: () => boolean): Promise<void> {
     if (!targets.length) return;
-    const ids = targets.map((row) => row.rowId);
+    const ids = new Set(targets.map((row) => row.rowId));
     const stopped = () => destroyed || isCancelled?.() === true;
     const token = workbenchMedianLoader.load("median-48h", targets, stopped);
     for (const id of ids) salesLoadTokens.set(id, token);
     salesLoads += 1;
     try {
       await token;
-      const writeIds = salesMedianWriteIds(ids, salesLoadTokens, token, stopped());
+      const medians = new SvelteMap<string, number>();
+      for (const row of rows) {
+        if (!ids.has(row.rowId)) continue;
+        const reference = workbenchMedianLoader.peek("median-48h", row);
+        if (reference) medians.set(row.rowId, reference.median);
+      }
+      const writeIds = salesMedianWriteIds(medians.keys(), salesLoadTokens, token, destroyed);
       if (!writeIds.size) return;
-      rows = rows.map((row) =>
-        writeIds.has(row.rowId)
-          ? {
-              ...row,
-              salesMedian48h: workbenchMedianLoader.peek("median-48h", row)?.median ?? null,
-            }
-          : row,
-      );
+      rows = rows.map((row) => {
+        const median = medians.get(row.rowId);
+        return median != null && writeIds.has(row.rowId) ? { ...row, salesMedian48h: median } : row;
+      });
     } finally {
       for (const id of ids) {
         if (salesLoadTokens.get(id) === token) salesLoadTokens.delete(id);
       }
       salesLoads -= 1;
+      const reload = rowsNeedingSalesMedianReload(rows, ids, salesLoading, stopped(), destroyed);
+      if (reload.length) void loadSalesMedians(reload);
     }
   }
 
