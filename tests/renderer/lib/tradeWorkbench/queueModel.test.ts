@@ -32,6 +32,7 @@ import {
   rowSafetyKey,
   rowSalesFloorUnchecked,
   rowWarnings,
+  rowsMissingSalesReference,
   rowsNeedingMarketData,
   selectionKeyFor,
   setRowQuantity,
@@ -1022,6 +1023,22 @@ describe("workbench queue filtering", () => {
 });
 
 describe("workbench market loading", () => {
+  it("retries only supplied rows with a book, no sales reference, and no pending load", () => {
+    const [missing, loading, priced, noBook, unselected] = pricedRows(5);
+    const book = sellBook(10);
+    const targets = rowsMissingSalesReference(
+      [
+        { ...missing, sellBook: book },
+        { ...loading, sellBook: book },
+        { ...priced, sellBook: book, salesMedian48h: 12 },
+        noBook,
+        { ...unselected, sellBook: book, selected: false },
+      ],
+      (row) => row.rowId === loading.rowId,
+    );
+    expect(targets.map((row) => row.rowId)).toEqual([missing.rowId, unselected.rowId]);
+  });
+
   it("targets every selected row that has no order book, with no slice", () => {
     const rows = pricedRows(134);
     const targets = rowsNeedingMarketData([

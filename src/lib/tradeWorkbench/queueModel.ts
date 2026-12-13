@@ -379,6 +379,13 @@ export function rowsNeedingMarketData(rows: readonly WorkbenchQueueRow[]): Workb
   return rows.filter((row) => row.selected && !row.sellBook);
 }
 
+export function rowsMissingSalesReference(
+  rows: readonly WorkbenchQueueRow[],
+  isLoading: (row: WorkbenchQueueRow) => boolean,
+): WorkbenchQueueRow[] {
+  return rows.filter((row) => row.sellBook && row.salesMedian48h == null && !isLoading(row));
+}
+
 interface QueueMarketBook {
   sell: readonly PricingListing[] | null;
   buy: readonly PricingListing[] | null;

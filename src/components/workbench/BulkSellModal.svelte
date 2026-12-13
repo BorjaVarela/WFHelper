@@ -53,6 +53,7 @@
     rowNeedsOverride,
     rowSalesFloorUnchecked,
     rowSafetyKey,
+    rowsMissingSalesReference,
     rowsNeedingMarketData,
     setRowQuantity,
     unpricedHiddenCount,
@@ -179,7 +180,7 @@
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   const rowApplyTokens = new Map<string, number>();
   // Sales references stay relevant across strategy changes.
-  const salesLoadTokens = new SvelteMap<string, number>();
+  const salesLoadTokens = new SvelteMap<string, Promise<void>>();
   const rowsAwaitingSalesBatch = new SvelteSet<string>();
   let applyCounter = 0;
   let dampMinBelow = $state(DEFAULT_DAMPING_RULE.minListingsBelow);
@@ -342,6 +343,12 @@
 
   async function loadMarketForSelected(): Promise<void> {
     if (marketBusy) return;
+    void loadSalesMedians(
+      rowsMissingSalesReference(
+        rows.filter((row) => row.selected),
+        salesLoading,
+      ),
+    );
     const targets = rowsNeedingMarketData(rows);
     if (targets.length === 0) return;
     marketBusy = true;
@@ -375,12 +382,16 @@
       marketFailedRowIds = summary.failedRowIds;
       const config = strategyConfig();
       const ids = new Set(targets.map((target) => target.rowId));
-      if (config.id !== "median-48h" || marketAbort) {
-        void loadSalesMedians(rows.filter((row) => ids.has(row.rowId) && row.sellBook));
-      }
       rowsAwaitingSalesBatch.clear();
       if (isMedianStrategy(config.id) && !marketAbort) {
         await applyConfigToRows(config, ids, () => marketAbort);
+      } else {
+        void loadSalesMedians(
+          rowsMissingSalesReference(
+            rows.filter((row) => ids.has(row.rowId)),
+            salesLoading,
+          ),
+        );
       }
     } finally {
       rowsAwaitingSalesBatch.clear();
@@ -397,9 +408,9 @@
     destroyed = true;
   });
 
-  function claimRows(rowIds: Iterable<string>, tokens = rowApplyTokens): number {
+  function claimRows(rowIds: Iterable<string>): number {
     const token = ++applyCounter;
-    for (const rowId of rowIds) tokens.set(rowId, token);
+    for (const rowId of rowIds) rowApplyTokens.set(rowId, token);
     return token;
   }
 
@@ -410,12 +421,13 @@
   async function loadSalesMedians(targets: QueueRow[], isCancelled?: () => boolean): Promise<void> {
     if (!targets.length) return;
     const ids = targets.map((row) => row.rowId);
-    const token = claimRows(ids, salesLoadTokens);
     const stopped = () => destroyed || isCancelled?.() === true;
+    const token = workbenchMedianLoader.load("median-48h", targets, stopped);
+    for (const id of ids) salesLoadTokens.set(id, token);
     salesLoads += 1;
     try {
-      await workbenchMedianLoader.load("median-48h", targets, stopped);
-      if (stopped()) return;
+      await token;
+      if (destroyed) return;
       rows = rows.map((row) =>
         salesLoadTokens.get(row.rowId) === token
           ? {
@@ -438,17 +450,30 @@
     isCancelled?: () => boolean,
   ): Promise<void> {
     const token = claimRows(rowIds);
+    const targets = rows.filter((row) => rowIds.has(row.rowId) && row.sellBook);
+    if (config.id !== "median-48h" || !isCancelled) {
+      void loadSalesMedians(rowsMissingSalesReference(targets, salesLoading));
+    }
     if (isMedianStrategy(config.id)) {
       medianLoads += 1;
       try {
-        const targets = rows.filter((row) => rowIds.has(row.rowId) && row.sellBook);
-        if (config.id === "median-48h") await loadSalesMedians(targets, isCancelled);
-        else await workbenchMedianLoader.load(config.id, targets, isCancelled);
+        if (config.id === "median-48h") {
+          const pending = new Set(targets.map((row) => salesLoadTokens.get(row.rowId)));
+          await Promise.all([
+            ...pending,
+            loadSalesMedians(
+              targets.filter((row) => !salesLoadTokens.has(row.rowId)),
+              isCancelled,
+            ),
+          ]);
+        } else {
+          await workbenchMedianLoader.load(config.id, targets, isCancelled);
+        }
       } finally {
         medianLoads -= 1;
       }
     }
-    if (isCancelled?.()) return;
+    if (destroyed || isCancelled?.()) return;
     rows = rows.map((row) =>
       rowIds.has(row.rowId) && rowApplyTokens.get(row.rowId) === token
         ? applyStrategy(
