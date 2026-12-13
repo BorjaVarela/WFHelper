@@ -39,7 +39,7 @@
     heldLabel: string;
     uncheckedSalesCount: number;
     unpricedCount: number;
-    unpricedLabel: string;
+    costNeeded: boolean;
     pricingPending: boolean;
     lastError: string | null;
     reason: ReturnType<typeof resolveListBlockedReason>;
@@ -79,7 +79,7 @@
     heldLabel,
     uncheckedSalesCount,
     unpricedCount,
-    unpricedLabel,
+    costNeeded,
     pricingPending,
     lastError,
     reason,
@@ -245,9 +245,22 @@
               ? t("workbench.blocked.checking", { done: reason.done, total: reason.total })
               : t("workbench.blocked.loading")}
           {:else if reason.kind === "pricing-inputs"}
-            <span data-workbench-pricing-invalid>{t("workbench.blocked.pricingInputs")}</span>
+            <span data-workbench-pricing-invalid>
+              {t(costNeeded ? "workbench.strategy.costNeeded" : "workbench.blocked.pricingInputs")}
+            </span>
           {:else if reason.kind === "unpriced"}
-            <span class="text-danger" data-workbench-unpriced>{unpricedLabel}</span>
+            <span class="text-danger" data-workbench-unpriced>
+              {#if costNeeded}
+                {t("workbench.strategy.costNeeded")}
+              {:else}
+                {t(
+                  unpricedCount === 1
+                    ? "workbench.error.unpricedRowsOne"
+                    : "workbench.error.unpricedRowsOther",
+                  { count: unpricedCount },
+                )}
+              {/if}
+            </span>
             {@render unpricedActions()}
           {:else if reason.kind === "nothing-to-list"}
             {nothingToList}

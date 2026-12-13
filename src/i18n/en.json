@@ -2117,6 +2117,7 @@
   "workbench.strategy.countLabel": "Listings",
   "workbench.strategy.thresholdLabel": "Within (%) of cheapest",
   "workbench.strategy.costLabel": "Your cost (p)",
+  "workbench.strategy.costNeeded": "Enter your cost to price items",
   "workbench.strategy.marginLabel": "Margin %",
   "workbench.strategy.medianOffsetLabel": "Offset (p)",
   "workbench.table.have": "Have / Can sell",

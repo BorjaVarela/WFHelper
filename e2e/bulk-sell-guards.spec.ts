@@ -289,9 +289,20 @@ test.describe("Bulk sell price guards", () => {
     await bar.screenshot({ path: test.info().outputPath("bulk-sell-pricing-bounded.png") });
 
     await strategy.selectOption("target-margin");
-    await expect(bar.getByLabel("Your cost (p)")).toBeVisible();
+    const cost = bar.getByLabel("Your cost (p)");
+    const prompt = bar.getByText("Enter your cost to price items");
+    await expect(cost).toHaveValue("0");
+    await expect(cost).toHaveAttribute("aria-invalid", "true");
+    await expect(prompt).toBeVisible();
     await expect(bar.getByLabel("Margin %")).toBeVisible();
     await bar.screenshot({ path: test.info().outputPath("bulk-sell-pricing-margin.png") });
+    await cost.fill("40");
+    await expect(prompt).toBeHidden();
+    const row = dialog.locator("[data-workbench-row]");
+    await expect(row.locator("[data-workbench-price]")).toHaveAttribute("placeholder", "48");
+    await expect(row.locator('[data-workbench-row-status="held"]')).toHaveText("Held");
+    await cost.clear();
+    await expect(prompt).toBeVisible();
 
     await strategy.selectOption("median-90d");
     const medianOffset = bar.locator("[data-workbench-median-offset]");

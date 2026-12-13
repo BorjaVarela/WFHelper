@@ -149,6 +149,28 @@ describe("workbench pricing strategies", () => {
     expect(result.confidence).toBe(0);
   });
 
+  it("caps a low target-margin ask at the existing listing's maximum drop", () => {
+    const result = suggestPrice(
+      { id: "target-margin", costPlat: 5, marginPercent: 20 },
+      ctx([listing(20), listing(21), listing(22)], { currentPrice: 50 }),
+      RULE,
+    );
+    expect(result.price).toBe(45);
+    expect(result.confidence).toBe(0.45);
+    expect(result.damping).toEqual({ applied: true, reason: "max-drop", undampedPrice: 6 });
+  });
+
+  it("checks target-margin depth after skipping low outliers", () => {
+    const result = suggestPrice(
+      { id: "target-margin", costPlat: 5, marginPercent: 20 },
+      ctx([listing(1), listing(20), listing(21), listing(55)], { currentPrice: 50 }),
+      RULE,
+    );
+    expect(result.price).toBe(50);
+    expect(result.inputs.listingsBelowCurrent).toBe(2);
+    expect(result.damping).toEqual({ applied: true, reason: "depth", undampedPrice: 6 });
+  });
+
   it("target-margin with no cost yields no price instead of a 1p ask", () => {
     const result = suggestPrice(
       { id: "target-margin", costPlat: 0, marginPercent: 20 },

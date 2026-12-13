@@ -2097,6 +2097,7 @@
   "workbench.strategy.countLabel": "Angebote",
   "workbench.strategy.thresholdLabel": "Höchstens (%) über Bestpreis",
   "workbench.strategy.costLabel": "Deine Kosten (p)",
+  "workbench.strategy.costNeeded": "Gib deine Kosten ein, um die Preise zu berechnen",
   "workbench.strategy.marginLabel": "Marge %",
   "workbench.strategy.medianOffsetLabel": "Abweichung (p)",
   "workbench.table.have": "Besitz / Verkaufbar",

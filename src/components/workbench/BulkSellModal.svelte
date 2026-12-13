@@ -195,6 +195,9 @@
   });
 
   const liveConfig = $derived(strategyConfig());
+  const costNeeded = $derived(
+    strategyId === "target-margin" && (!Number.isFinite(marginCost) || marginCost <= 0),
+  );
   // Books can arrive while a pricing input is invalid.
   const pricingInputsValid = $derived.by(() => {
     if (
@@ -743,12 +746,6 @@
       count: heldCount,
     }),
   );
-  const unpricedLabel = $derived(
-    t(
-      unpricedCount === 1 ? "workbench.error.unpricedRowsOne" : "workbench.error.unpricedRowsOther",
-      { count: unpricedCount },
-    ),
-  );
   const remaining = $derived(totals.rows - totals.batchRows);
   const remainingLabel = $derived(
     t(remaining === 1 ? "workbench.execute.remainingOne" : "workbench.execute.remainingOther", {
@@ -1134,6 +1131,7 @@
         bind:averageCount
         bind:averageThreshold
         bind:marginCost
+        {costNeeded}
         bind:marginPercent
         bind:medianOffset
         bind:dampMinBelow
@@ -1194,7 +1192,7 @@
       {heldLabel}
       {uncheckedSalesCount}
       {unpricedCount}
-      {unpricedLabel}
+      {costNeeded}
       {pricingPending}
       {lastError}
       {reason}

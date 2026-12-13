@@ -2097,6 +2097,7 @@
   "workbench.strategy.countLabel": "挂单数",
   "workbench.strategy.thresholdLabel": "不高于最低价（%）",
   "workbench.strategy.costLabel": "你的成本（p）",
+  "workbench.strategy.costNeeded": "输入成本以计算物品价格",
   "workbench.strategy.marginLabel": "利润率 %",
   "workbench.strategy.medianOffsetLabel": "偏移（p）",
   "workbench.table.have": "拥有 / 可出售",

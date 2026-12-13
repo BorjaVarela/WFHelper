@@ -25,6 +25,7 @@
     averageCount: number;
     averageThreshold: number;
     marginCost: number;
+    costNeeded: boolean;
     marginPercent: number;
     medianOffset: number;
     dampMinBelow: number;
@@ -46,6 +47,7 @@
     averageCount = $bindable(),
     averageThreshold = $bindable(),
     marginCost = $bindable(),
+    costNeeded,
     marginPercent = $bindable(),
     medianOffset = $bindable(),
     dampMinBelow = $bindable(),
@@ -139,10 +141,16 @@
         class={PRICING_FIELD_CLASS}
         type="number"
         min="0"
-        aria-invalid={!Number.isFinite(marginCost)}
+        aria-invalid={costNeeded}
+        aria-describedby={costNeeded ? `${hintId}-cost` : undefined}
         bind:value={marginCost}
       />
     </label>
+    {#if costNeeded}
+      <span id="{hintId}-cost" class="text-sm text-danger">
+        {t("workbench.strategy.costNeeded")}
+      </span>
+    {/if}
     <label class={LABEL_CLASS}>
       {t("workbench.strategy.marginLabel")}
       <input

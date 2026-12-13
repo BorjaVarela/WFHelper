@@ -879,6 +879,30 @@ describe("sales floor", () => {
     expect(buildPlanFromRows([missing], 1).plan.rows).toHaveLength(1);
   });
 
+  it("holds a capped target-margin price below the sales floor until confirmed", () => {
+    const row = attachMarketData(pricedRows(1)[0], sellBook(30, 31, 32), null, []);
+    const priced = applyStrategy(
+      {
+        ...row,
+        manualPrice: null,
+        existingOrder: { id: "a", quantity: row.quantity, platinum: 50, perTrade: 1 },
+        salesMedian48h: 100,
+      },
+      { id: "target-margin", costPlat: 5, marginPercent: 20 },
+      null,
+    );
+    expect(rowHeldBySalesFloor(priced, 60)).toBe(true);
+    const review = buildListingReview([priced], 1, [], 60, true);
+    expect(review.plan.rows).toEqual([]);
+    expect(review.skipped).toMatchObject([{ rowId: "r0", reason: "held" }]);
+
+    const confirmed = acknowledgeSalesFloor(priced, 60);
+    expect(rowHeldBySalesFloor(confirmed, 60)).toBe(false);
+    expect(buildListingReview([confirmed], 1, [], 60, true).plan.rows).toMatchObject([
+      { rowId: "r0", platinum: 43 },
+    ]);
+  });
+
   it("holds only the cheap suggestion and leaves the rest of the run executable", () => {
     const [first, second] = pricedRows(2);
     const cheap = suggested(20, first);
