@@ -995,6 +995,7 @@
               type="number"
               min="0"
               max="99"
+              data-workbench-outlier-percent
               bind:value={outlierPercent}
             />
           </label>
@@ -1005,6 +1006,7 @@
               type="number"
               min="0"
               max="100"
+              data-workbench-sales-floor-percent
               bind:value={salesFloorPercent}
             />
           </label>
