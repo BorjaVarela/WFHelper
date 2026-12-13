@@ -116,6 +116,8 @@ describe("DE-only relic fallback", () => {
     const legacyOnly = {
       ...sample,
       name: "Meso Z95 Intact",
+      drops: undefined,
+      dropCount: 3,
       uniqueName: `${RELIC_PATH}LegacyZ95Bronze`,
     };
     state.relics = Object.fromEntries([
@@ -137,6 +139,9 @@ describe("DE-only relic fallback", () => {
       setDownloadedRelics(legacy);
       const legacyGroups = getRelicDatabase().groups;
       expect(Object.keys(legacyGroups).sort()).toEqual(["Lith Z96", "Meso Z95", "Neo Z97"]);
+      expect(legacyGroups["Meso Z95"].dropLocations).toBeUndefined();
+      expect(legacyGroups["Meso Z95"].dropLocationTotal).toBeUndefined();
+      expect(legacyGroups["Meso Z95"].dropLocationsOutdated).toBeUndefined();
       expect(legacyGroups["Neo Z97"].qualities.intact.uniqueName).toBe(legacyShared.uniqueName);
       expect(legacyGroups["Lith Z96"].qualities.intact.uniqueName).toBe(
         `${RELIC_PATH}T1VoidProjectionFixtureZ96Bronze`,
@@ -173,11 +178,51 @@ describe("DE-only relic fallback", () => {
     });
   });
 
+  it("splits and parses a rotation from a real bundled relic", async () => {
+    const db = await loadDatabase();
+    const drop = db.groups["Axi A21"].dropLocations?.find(
+      (row) => row.location === "Eris/Phalan (Interception)" && row.rotation === "C",
+    );
+    expect(drop).toEqual({ location: "Eris/Phalan (Interception)", rotation: "C", chance: 14.29 });
+  });
+
+  it.each(["equal", "different", "zero", "missing"] as const)(
+    "uses the bundled drop locations and marks their age based on the downloaded count (%s)",
+    async (count) => {
+      vi.resetModules();
+      const { readWfcdItems } = await import("../../services/bundledGameData");
+      const { getRelicDatabase, setDownloadedRelics } = await import("../../services/relicService");
+      const relic = readWfcdItems(["Relics"]).find((row) => row.name === "Axi A21 Intact");
+      if (!relic?.drops) throw new Error("Expected drops for Axi A21 Intact");
+      const rawCount = relic.drops.length;
+      const dropCount = { equal: rawCount, different: rawCount + 1, zero: 0, missing: undefined }[
+        count
+      ];
+      const bundled = getRelicDatabase();
+      const { groupKey } = bundled.byUniqueName[relic.uniqueName];
+      const { dropLocations: expected, dropLocationTotal: expectedTotal } =
+        bundled.groups[groupKey];
+      expect(expected?.length).toBeGreaterThan(0);
+      expect(expectedTotal).toBeLessThan(rawCount);
+
+      setDownloadedRelics({
+        version: "1.1300.0",
+        publishedAt: null,
+        relics: [{ ...relic, drops: undefined, dropCount }],
+      });
+      const group = getRelicDatabase().groups[groupKey];
+      expect(group.dropLocations).toEqual(dropCount ? expected : undefined);
+      expect(group.dropLocationTotal).toBe(dropCount ? expectedTotal : undefined);
+      expect(group.dropLocationsOutdated).toBe(count === "different" ? true : undefined);
+    },
+  );
+
   it("adds a relic only DE lists, with four refinements, percent chances and resolved rewards", async () => {
     state.relics = Object.fromEntries(deRelic("Axi Z99", "T4VoidProjectionFixtureZ99"));
     const db = await loadDatabase();
 
     const group = db.groups["Axi Z99"];
+    expect(group.dropLocations).toBeUndefined();
     expect(group).toMatchObject({
       key: "Axi Z99",
       name: "Axi Z99",
