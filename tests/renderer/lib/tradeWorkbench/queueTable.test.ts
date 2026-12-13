@@ -6,6 +6,7 @@ import { tr } from "../../../../src/lib/i18n.js";
 import type { WorkbenchQueueRow } from "../../../../src/lib/tradeWorkbench/queueModel.js";
 import {
   applyFrozenOrder,
+  attentionSnapshot,
   queueRowStatusText,
   rowNeedsAttention,
   rowStatus,
@@ -110,6 +111,29 @@ describe("rowNeedsAttention", () => {
     expect(rowNeedsAttention(held, { ...ctx, salesFloorPercent: 50 })).toBe(false);
     expect(rowNeedsAttention({ ...held, salesFloorAcknowledgedPrice: 50 }, ctx)).toBe(false);
     expect(rowNeedsAttention({ ...needsOk, overrideAcknowledged: true }, ctx)).toBe(false);
+  });
+});
+
+describe("attentionSnapshot", () => {
+  it("keeps a resolved row in the snapshot with its current status", () => {
+    const rows = [missing];
+    const snapshot = attentionSnapshot(rows, ctx);
+    const resolved = { ...missing, manualPrice: 61 };
+    rows[0] = resolved;
+
+    expect(rows.filter((r) => snapshot.has(r.rowId))).toEqual([resolved]);
+    expect(rowStatus(resolved, ctx)).toEqual({ kind: "new", price: 61 });
+    expect(rowNeedsAttention(resolved, ctx)).toBe(false);
+  });
+
+  it("adds a newly flagged row only when the snapshot is refreshed", () => {
+    const ready = row("ready");
+    const rows = [needsOk, ready];
+    const snapshot = attentionSnapshot(rows, ctx);
+    rows[1] = { ...ready, manualPrice: null };
+
+    expect(snapshot).toEqual(new Set([needsOk.rowId]));
+    expect(attentionSnapshot(rows, ctx)).toEqual(new Set([needsOk.rowId, ready.rowId]));
   });
 });
 

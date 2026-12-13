@@ -73,7 +73,7 @@
     type QueueListedFilter,
     type WorkbenchQueueRow as QueueRow,
   } from "../../lib/tradeWorkbench/queueModel.js";
-  import { rowNeedsAttention } from "../../lib/tradeWorkbench/queueTable.js";
+  import { attentionSnapshot, rowNeedsAttention } from "../../lib/tradeWorkbench/queueTable.js";
   import {
     markQueueMarketFetched,
     readCachedQueuePricingSettings,
@@ -154,6 +154,7 @@
   let minPlat = $state<number | null>(null);
   let maxPlat = $state<number | null>(null);
   let attentionOnly = $state(false);
+  let attentionIds = $state<ReadonlySet<string>>(new Set());
   let listedFilter = $state<QueueListedFilter>("all");
   let myOrders = $state<WfmOrder[]>([]);
   /** False until a fetch of our own orders succeeded; every row would otherwise
@@ -260,7 +261,27 @@
     const context = { salesFloorPercent, ordersReady, checkingPriceIds };
     return rows.filter((row) => rowNeedsAttention(row, context));
   });
-  const filterSource = $derived(attentionOnly ? attentionRows : rows);
+  function refreshAttentionSnapshot(): void {
+    attentionIds = attentionSnapshot(rows, { salesFloorPercent, ordersReady, checkingPriceIds });
+  }
+
+  function setAttentionOnly(enabled: boolean): void {
+    if (enabled && !attentionOnly) refreshAttentionSnapshot();
+    attentionOnly = enabled;
+  }
+
+  const pricingSettled = $derived(queueBuilt && !pricingPending);
+  $effect.pre(() => {
+    if (pricingSettled) {
+      untrack(() => {
+        if (attentionOnly) refreshAttentionSnapshot();
+      });
+    }
+  });
+
+  const filterSource = $derived(
+    attentionOnly ? rows.filter((row) => attentionIds.has(row.rowId)) : rows,
+  );
   const filteredRows = $derived(filterQueueRows(filterSource, queueFilter));
   let queueTable: ReturnType<typeof WorkbenchQueueTable>;
   const noPriceHidden = $derived(unpricedHiddenCount(filterSource, queueFilter));
@@ -1071,7 +1092,7 @@
         bind:minPlat
         bind:maxPlat
         bind:listedFilter
-        bind:attentionOnly
+        bind:attentionOnly={() => attentionOnly, setAttentionOnly}
         attentionCount={attentionRows.length}
         {FIELD_CLASS}
         {t}
@@ -1269,7 +1290,7 @@
         bind:this={queueTable}
         {filteredRows}
         {selectFiltered}
-        pricingSettled={queueBuilt && !pricingPending}
+        {pricingSettled}
         runRows={new Map(run?.rows.map((row) => [row.rowId, row]))}
         {ordersReady}
         inventorySafety={$inventorySafety}

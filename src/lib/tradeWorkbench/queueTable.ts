@@ -77,6 +77,13 @@ export function rowNeedsAttention(row: WorkbenchQueueRow, ctx: QueueTableContext
   return attentionRank(row, ctx) < 3;
 }
 
+export function attentionSnapshot(
+  rows: readonly WorkbenchQueueRow[],
+  ctx: QueueTableContext,
+): Set<string> {
+  return new Set(rows.filter((row) => rowNeedsAttention(row, ctx)).map((row) => row.rowId));
+}
+
 export function rowStatus(row: WorkbenchQueueRow, ctx: QueueTableContext): QueueRowStatus {
   const progress = ctx.runRows?.get(row.rowId);
   switch (progress?.status) {
