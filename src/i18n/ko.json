@@ -1987,7 +1987,7 @@
   "workbench.totals.itemOne": "아이템 {count}개",
   "workbench.totals.itemOther": "아이템 {count}개",
   "workbench.totals.new": "신규 {count}건",
-  "workbench.totals.platinum": "{platinum}플",
+  "workbench.totals.platinum": "총 {platinum}플",
   "workbench.totals.unchanged": "이미 등록된 {count}건은 변경 없음",
   "workbench.totals.updateOne": "수정 {count}건",
   "workbench.totals.updateOther": "수정 {count}건",

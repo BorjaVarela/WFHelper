@@ -125,7 +125,9 @@ test.describe("Bulk sell price guards", () => {
     await page.locator("[data-workbench-confirm-sales]").check();
     const footer = page.locator("[data-workbench-footer]");
     await expect(footer.locator("[data-workbench-held]")).toHaveCount(0);
-    await expect(footer.locator("[data-workbench-totals]")).toHaveText("1 new · 1 item · 59p");
+    await expect(footer.locator("[data-workbench-totals]")).toHaveText(
+      "1 new · 1 item · 59p total",
+    );
     await expectSignInRequired();
     await page.screenshot({ path: test.info().outputPath("bulk-sell-confirmed-row.png") });
   });
@@ -143,7 +145,7 @@ test.describe("Bulk sell price guards", () => {
 
     await floor.fill("0");
     await expect(held).toHaveCount(0);
-    await expect(page.locator("[data-workbench-totals]")).toHaveText("1 new · 1 item · 59p");
+    await expect(page.locator("[data-workbench-totals]")).toHaveText("1 new · 1 item · 59p total");
     await outlier.fill("0");
     await page.locator("[data-workbench-apply-strategy]").click();
     const row = page.locator("[data-workbench-row]");
@@ -204,7 +206,9 @@ test.describe("Bulk sell with a signed-in seller", () => {
     await price.fill("61");
     await price.blur();
     await expect(row.locator("[data-workbench-row-change]")).toHaveText("listed 59p → 61p");
-    await expect(footer.locator("[data-workbench-totals]")).toHaveText("1 update · 1 item · 61p");
+    await expect(footer.locator("[data-workbench-totals]")).toHaveText(
+      "1 update · 1 item · 61p total",
+    );
     await expect(execute).toHaveText("List 1");
     await expect(execute).toBeEnabled();
     await capture("update");
@@ -251,7 +255,9 @@ test.describe("Bulk sell with unavailable recent sales", () => {
       footer.getByText("1 item not checked against recent sales", { exact: true }),
     ).toBeVisible();
     await expect(footer.locator("[data-workbench-held]")).toHaveCount(0);
-    await expect(footer.locator("[data-workbench-totals]")).toHaveText("1 new · 1 item · 59p");
+    await expect(footer.locator("[data-workbench-totals]")).toHaveText(
+      "1 new · 1 item · 59p total",
+    );
     await row.scrollIntoViewIfNeeded();
     await page.screenshot({ path: test.info().outputPath("bulk-sell-unchecked-row.png") });
   });

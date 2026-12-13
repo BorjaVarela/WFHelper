@@ -2024,7 +2024,7 @@
   "workbench.totals.itemOne": "{count} 件物品",
   "workbench.totals.itemOther": "{count} 件物品",
   "workbench.totals.new": "新增 {count} 个",
-  "workbench.totals.platinum": "{platinum}p",
+  "workbench.totals.platinum": "合计 {platinum}p",
   "workbench.totals.unchanged": "{count} 个已上架，无变化",
   "workbench.totals.updateOne": "更新 {count} 个",
   "workbench.totals.updateOther": "更新 {count} 个",

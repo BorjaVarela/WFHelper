@@ -2024,7 +2024,7 @@
   "workbench.totals.itemOne": "{count} Gegenstand",
   "workbench.totals.itemOther": "{count} Gegenstände",
   "workbench.totals.new": "{count} neu",
-  "workbench.totals.platinum": "{platinum}p",
+  "workbench.totals.platinum": "{platinum}p gesamt",
   "workbench.totals.unchanged": "{count} bereits eingestellt, unverändert",
   "workbench.totals.updateOne": "{count} Änderung",
   "workbench.totals.updateOther": "{count} Änderungen",

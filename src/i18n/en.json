@@ -2044,7 +2044,7 @@
   "workbench.totals.itemOne": "{count} item",
   "workbench.totals.itemOther": "{count} items",
   "workbench.totals.new": "{count} new",
-  "workbench.totals.platinum": "{platinum}p",
+  "workbench.totals.platinum": "{platinum}p total",
   "workbench.totals.unchanged": "{count} already listed, no change",
   "workbench.totals.updateOne": "{count} update",
   "workbench.totals.updateOther": "{count} updates",
