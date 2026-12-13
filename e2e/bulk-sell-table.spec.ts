@@ -222,6 +222,7 @@ test.describe("Bulk sell table", () => {
     await expect(rows).toHaveCount(100);
     await expect(more).toBeVisible();
     await expect(more).toHaveText("Show 20 more");
+    await page.screenshot({ path: test.info().outputPath("bulk-sell-queue-120.png") });
     await expect(header).toHaveAttribute("aria-label", "Tick all 120 matching");
     await expect(header).toBeChecked();
     await header.uncheck();
@@ -234,5 +235,6 @@ test.describe("Bulk sell table", () => {
     await expect(rows).toHaveCount(120);
     await expect(rows.locator("[data-workbench-select]:checked")).toHaveCount(120);
     await expect(more).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath("bulk-sell-queue-120-more.png") });
   });
 });

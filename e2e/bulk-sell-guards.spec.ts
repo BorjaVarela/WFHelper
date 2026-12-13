@@ -154,6 +154,7 @@ test.describe("Bulk sell price guards", () => {
     const guards = await openGuards(page);
     await expect(advanced).toHaveAttribute("aria-expanded", "true");
     await bar.screenshot({ path: test.info().outputPath("bulk-sell-pricing-advanced.png") });
+    await page.screenshot({ path: test.info().outputPath("bulk-sell-advanced-window.png") });
     await strategy.selectOption("match-cheapest");
     await expect(row.getByText(/^60p \(\d+%\)/)).toBeVisible();
     await expect(held).toBeVisible();
@@ -296,6 +297,7 @@ test.describe("Bulk sell price guards", () => {
     await expect(prompt).toBeVisible();
     await expect(bar.getByLabel("Margin %")).toBeVisible();
     await bar.screenshot({ path: test.info().outputPath("bulk-sell-pricing-margin.png") });
+    await page.screenshot({ path: test.info().outputPath("bulk-sell-cost-needed.png") });
     await cost.fill("40");
     await expect(prompt).toBeHidden();
     const row = dialog.locator("[data-workbench-row]");
@@ -481,6 +483,7 @@ test.describe("Bulk sell after signing in", () => {
     await expect(hint).toHaveText("Fix the highlighted pricing fields to update prices");
     await expect(execute).toBeDisabled();
     await expect(dropPercent).toHaveAttribute("aria-invalid", "true");
+    await page.screenshot({ path: test.info().outputPath("bulk-sell-prices-stale.png") });
     await page.screenshot({
       fullPage: true,
       path: test.info().outputPath("bulk-sell-pricing-invalid.png"),

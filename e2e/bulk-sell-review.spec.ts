@@ -156,6 +156,7 @@ test.describe("Bulk sell review", () => {
     await expect(line).toContainText("59p → 61p");
     await expect(footer.locator("[data-workbench-confirm-back]")).toBeFocused();
     await expect(send).toHaveText("List 1 order");
+    await page.screenshot({ path: test.info().outputPath("bulk-sell-review-open.png") });
     await capture(page, "review");
 
     await page.keyboard.press("Enter");
@@ -183,6 +184,7 @@ test.describe("Bulk sell review", () => {
     const status = row.locator("[data-workbench-row-status]");
     await expect(status).toHaveText("Placed");
     await expect(strip).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath("bulk-sell-results-placed.png") });
     await capture(page, "run-results");
 
     await results.locator("[data-workbench-run-dismiss]").click();
@@ -217,6 +219,7 @@ test.describe("Bulk sell review", () => {
     await expect(footer.locator("[data-workbench-totals]")).toHaveText(
       "1 new · 1 item · 59p total",
     );
+    await page.screenshot({ path: test.info().outputPath("bulk-sell-results-failed.png") });
     await capture(page, "run-failed");
 
     await results.locator("[data-workbench-run-dismiss]").click();
