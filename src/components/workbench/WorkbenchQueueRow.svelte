@@ -4,6 +4,7 @@
     effectivePrice,
     rowBelowSalesFloor,
     rowHeldBySalesFloor,
+    rowListedUnchanged,
     rowNeedsOverride,
     rowSalesFloorUnchecked,
     rowWarnings,
@@ -18,6 +19,7 @@
 
   interface Props {
     row: WorkbenchQueueRow;
+    ordersReady: boolean;
     /** Set-keep only applies to assembled-set rows. */
     canSetKeep: boolean;
     isLocked: boolean;
@@ -38,6 +40,7 @@
 
   const {
     row,
+    ordersReady,
     canSetKeep,
     isLocked,
     isSetKept,
@@ -72,6 +75,20 @@
   const warnings = $derived(rowWarnings(row, salesFloorPercent));
   const needsOverride = $derived(rowNeedsOverride(row));
   const price = $derived(effectivePrice(row));
+  const listedChange = $derived.by(() => {
+    const order = row.existingOrder;
+    if (!order) return "";
+    const changes = [];
+    if (order.quantity !== row.quantity) {
+      changes.push(
+        t("workbench.row.listedQuantityChange", { from: order.quantity, to: row.quantity }),
+      );
+    }
+    if (price != null && order.platinum !== price) {
+      changes.push(t("workbench.row.listedPriceChange", { from: order.platinum, to: price }));
+    }
+    return changes.join(" · ");
+  });
   const median = $derived(row.salesMedian48h == null ? null : Math.round(row.salesMedian48h));
   const ignored = $derived(row.suggestion && ignoredListingsLabel(row.suggestion.inputs, t));
 
@@ -116,7 +133,14 @@
     {/if}
     {#if row.existingOrder}
       <span class="ml-2 text-xs opacity-70">
-        {t("workbench.row.listed", { price: row.existingOrder.platinum })}
+        {#if rowListedUnchanged(row, ordersReady)}
+          <span data-workbench-row-unchanged>{t("workbench.row.listedUnchanged")}</span>
+        {:else}
+          {t("workbench.row.listed", { price: row.existingOrder.platinum })}
+          {#if listedChange}
+            · <span data-workbench-row-change>{listedChange}</span>
+          {/if}
+        {/if}
       </span>
     {/if}
     {#if warnings.length > 0}

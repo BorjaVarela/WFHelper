@@ -1166,6 +1166,7 @@
           {#each visibleRows as row (row.rowId)}
             <WorkbenchQueueRow
               {row}
+              {ordersReady}
               canSetKeep={row.item.inventoryGroup === "full_sets"}
               isLocked={$inventorySafety.locks.includes(rowSafetyKey(row))}
               isSetKept={$inventorySafety.setKeep.includes(setRootOf(row.item.internalName))}
