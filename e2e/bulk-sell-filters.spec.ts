@@ -65,10 +65,19 @@ test.describe("Bulk sell filters", () => {
         timeout: 30_000,
       });
       await expect(progress).toBeVisible();
-      await expect(progress).toHaveText("Checked prices: 0 of 1");
+      await expect(progress).toHaveText("Prices checked: 0 of 1 item");
       await expect(stop).toBeVisible();
       await expect(page.locator("[data-workbench-load-market]")).toHaveCount(0);
+      const row = page.locator("[data-workbench-row]");
+      await expect(row.getByText("Checking price...", { exact: true })).toBeVisible();
+      await expect(row).not.toContainText("no listing data loaded");
+      const footer = page.locator("[data-workbench-footer]");
+      await expect(footer.locator("[data-workbench-unpriced]")).toHaveCount(0);
+      const reason = footer.locator('[data-workbench-blocked-reason="signed-out"]');
+      await expect(reason).toBeVisible();
+      await expect(reason).toContainText("Sign in to warframe.market to list");
       await page.screenshot({ path: test.info().outputPath("bulk-sell-loading.png") });
+      await footer.screenshot({ path: test.info().outputPath("bulk-sell-loading-footer.png") });
       await stop.click();
     } finally {
       await patchWfmPublicFixture(harness.app, { ordersOffline: true, ordersHeld: false });

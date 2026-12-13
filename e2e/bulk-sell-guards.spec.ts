@@ -158,20 +158,16 @@ test.describe("Bulk sell price guards", () => {
     await page.screenshot({ path: test.info().outputPath("bulk-sell-live-guard.png") });
   });
 
-  test("shows a pricing hint while a price guard is empty", async () => {
+  test("marks an empty price guard invalid while signed out", async () => {
     const guards = page.getByRole("group", { name: /price guards/i });
     const minUndercutters = guards.getByLabel("Min. undercutters", { exact: true });
     const previousValue = await minUndercutters.inputValue();
-    const hint = page.locator("[data-workbench-pricing-invalid]");
 
     await minUndercutters.fill("");
-    await expect(hint).toBeVisible();
-    await expect(hint).toHaveText("Prices update once every pricing field has a number.");
-    await hint.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: test.info().outputPath("bulk-sell-pricing-invalid.png") });
+    await expect(minUndercutters).toHaveAttribute("aria-invalid", "true");
+    await expect(page.locator("[data-workbench-execute]")).toBeDisabled();
 
     await minUndercutters.fill(previousValue);
-    await expect(hint).toHaveCount(0);
   });
 });
 
@@ -286,6 +282,36 @@ test.describe("Bulk sell after signing in", () => {
     await expect(footer.locator("[data-workbench-totals]")).toHaveText(
       "1 update · 1 item · 94p total",
     );
+    await expect(execute).toHaveText("List 1");
+    await expect(execute).toBeEnabled();
+    await page.screenshot({
+      fullPage: true,
+      path: test.info().outputPath("bulk-sell-signed-in-update.png"),
+    });
+    await footer.screenshot({
+      path: test.info().outputPath("bulk-sell-signed-in-update-footer.png"),
+    });
+
+    const guards = page.getByRole("group", { name: /price guards/i });
+    const minUndercutters = guards.getByLabel("Min. undercutters", { exact: true });
+    const previousValue = await minUndercutters.inputValue();
+    await minUndercutters.fill("");
+    const reason = footer.locator('[data-workbench-blocked-reason="pricing-inputs"]');
+    const hint = reason.locator("[data-workbench-pricing-invalid]");
+    await expect(reason).toBeVisible();
+    await expect(hint).toHaveText("Fill in every pricing field to update prices");
+    await expect(execute).toBeDisabled();
+    await expect(minUndercutters).toHaveAttribute("aria-invalid", "true");
+    await page.screenshot({
+      fullPage: true,
+      path: test.info().outputPath("bulk-sell-pricing-invalid.png"),
+    });
+    await footer.screenshot({
+      path: test.info().outputPath("bulk-sell-pricing-invalid-footer.png"),
+    });
+
+    await minUndercutters.fill(previousValue);
+    await expect(hint).toHaveCount(0);
     await expect(execute).toHaveText("List 1");
     await expect(execute).toBeEnabled();
   });
