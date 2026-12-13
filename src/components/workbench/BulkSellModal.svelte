@@ -193,7 +193,13 @@
     normalizeGuardPercent(salesFloorPercentInput, DEFAULT_SALES_FLOOR_PERCENT),
   );
   const pricingPending = $derived(
-    pricingLoadsPending(medianLoads, salesLoads) || rowsAwaitingSalesBatch.size > 0,
+    pricingLoadsPending({
+      medianLoads,
+      salesLoads,
+      awaitingSales: rowsAwaitingSalesBatch.size,
+      applyPending: false,
+      marketLoading: false,
+    }),
   );
 
   const dampingRule = $derived({

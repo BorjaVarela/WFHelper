@@ -44,8 +44,20 @@ import type { WfmOrder } from "../../types/market.js";
 
 export const DEFAULT_SALES_FLOOR_PERCENT = 60;
 
-export function pricingLoadsPending(medianLoads: number, salesLoads: number): boolean {
-  return medianLoads > 0 || salesLoads > 0;
+export function pricingLoadsPending(loads: {
+  medianLoads: number;
+  salesLoads: number;
+  awaitingSales: number;
+  applyPending: boolean;
+  marketLoading: boolean;
+}): boolean {
+  return (
+    loads.medianLoads > 0 ||
+    loads.salesLoads > 0 ||
+    loads.awaitingSales > 0 ||
+    loads.applyPending ||
+    loads.marketLoading
+  );
 }
 
 export type WorkbenchQueueWarning =
@@ -376,7 +388,7 @@ export function attachMarketData(
 }
 
 export function rowsNeedingMarketData(rows: readonly WorkbenchQueueRow[]): WorkbenchQueueRow[] {
-  return rows.filter((row) => row.selected && !row.sellBook);
+  return rows.filter((row) => row.selected && row.quantity > 0 && !row.sellBook);
 }
 
 export function rowsMissingSalesReference(
@@ -472,6 +484,12 @@ export function applyStrategy(
   return next.salesFloorAcknowledgedPrice === effectivePrice(next)
     ? next
     : clearSalesFloorAcknowledgement(next);
+}
+
+export function setRowManualPrice(row: WorkbenchQueueRow, price: number | null): WorkbenchQueueRow {
+  const manualPrice = price != null && price >= 1 ? Math.round(price) : null;
+  const next = { ...row, manualPrice };
+  return effectivePrice(next) === effectivePrice(row) ? next : clearSalesFloorAcknowledgement(next);
 }
 
 /** Crossing the safe count clears any previous acknowledgement, so protection has
