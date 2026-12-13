@@ -121,7 +121,6 @@
     "duplicate-row-ids": "workbench.planError.duplicate-row-ids",
   };
 
-
   const safetyCtx = $derived($inventorySafetyContext);
 
   let rows = $state<QueueRow[]>([]);
