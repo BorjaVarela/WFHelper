@@ -1139,6 +1139,7 @@
         runRows={activeRunRows(run, !runDismissed)}
         {ordersReady}
         inventorySafety={$inventorySafety}
+        disabled={listingReview !== null}
         {t}
         {toggleSelect}
         {changeQuantity}
