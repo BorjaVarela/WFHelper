@@ -432,6 +432,32 @@ describe("workbench queue selection", () => {
     });
   });
 
+  it("keeps placed items ticked and offers only the next batch after refreshing orders", () => {
+    const rows = pricedRows(WORKBENCH_MAX_ROWS_PER_RUN + 1);
+    const first = buildPlanFromRows(rows, 1, [], undefined, true);
+    const orders = first.plan.rows.map((row) =>
+      makeOrder({
+        id: row.rowId,
+        itemUrlName: row.slug,
+        itemName: row.itemName,
+        quantity: row.quantity,
+        platinum: row.platinum,
+      }),
+    );
+    const refreshed = attachExistingOrders(rows, orders);
+    expect(refreshed.every((row) => row.selected)).toBe(true);
+    expect(planTotals(refreshed, undefined, true)).toMatchObject({
+      unchangedRows: WORKBENCH_MAX_ROWS_PER_RUN,
+      batchRows: 1,
+      newRows: 1,
+    });
+    const next = buildPlanFromRows(refreshed, 2, orders, undefined, true);
+    expect(next.plan.rows.map((row) => row.rowId)).toEqual([
+      rows[WORKBENCH_MAX_ROWS_PER_RUN].rowId,
+    ]);
+    expect(next.remaining).toBe(0);
+  });
+
   it("accepts a selection of exactly the per-run cap", () => {
     expect(WORKBENCH_MAX_ROWS_PER_RUN).toBe(100);
     const { plan, remaining } = buildPlanFromRows(pricedRows(WORKBENCH_MAX_ROWS_PER_RUN), 1);

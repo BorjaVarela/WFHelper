@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
 
   import WorkbenchQueueRow from "./WorkbenchQueueRow.svelte";
@@ -16,6 +16,7 @@
     toggleSetKeep,
   } from "../../stores/inventorySafety.js";
   import { inventorySelection } from "../../stores/inventorySelection.js";
+  import { setMarketViewState } from "../../stores/market.js";
   import { relicDb } from "../../stores/relics.js";
   import { safeToList, SAFETY_REASON_KEYS } from "../../lib/inventory/safetyRules.js";
   import { setRootOf } from "../../lib/inventory/fullSets.js";
@@ -48,8 +49,10 @@
     heldSelectedRows,
     loadQueueMarketData,
     mergeQueueRows,
+    overrideNeededCount,
     planTotals,
     pricingLoadsPending,
+    resolveListBlockedReason,
     rowNeedsOverride,
     rowSalesFloorUnchecked,
     rowSafetyKey,
@@ -69,7 +72,6 @@
   import { STRATEGY_KEYS } from "../../lib/tradeWorkbench/strategyLabels.js";
   import { setWorkbenchState, workbenchState } from "../../lib/tradeWorkbench/workbenchState.js";
   import {
-    WORKBENCH_MAX_ROWS_PER_RUN,
     type WorkbenchPlanValidation,
     type WorkbenchReviewClassification,
     type WorkbenchReviewReport,
@@ -156,8 +158,7 @@
   let destroyed = false;
   let reviewReport = $state<WorkbenchReviewReport | null>(null);
   let reviewBusy = $state(false);
-  let preview = $state<WorkbenchPlanValidation | null>(null);
-  let previewHeldCount = $state(0);
+  let rejectedValidation = $state<WorkbenchPlanValidation | null>(null);
   let lastError = $state<string | null>(null);
   let loggedIn = $state(true);
   let showLegend = $state(false);
@@ -223,8 +224,8 @@
         rowSalesFloorUnchecked(row, salesFloorPercent, salesLoading(row)),
     ).length,
   );
-  const previewFailures = $derived(
-    (preview?.rows ?? [])
+  const rejectedRows = $derived(
+    (rejectedValidation?.rows ?? [])
       .filter((row) => !row.ok)
       .map((row) => ({
         ...row,
@@ -541,75 +542,162 @@
     });
   }
 
-  /** Two clicks can resolve out of order, so only the newest preview writes. */
-  let previewToken = 0;
+  const reason = $derived(
+    resolveListBlockedReason({
+      reviewRequired,
+      running,
+      loggedIn,
+      ordersBusy,
+      ordersReady,
+      marketBusy,
+      marketDone,
+      marketTotal,
+      pricingPending,
+      unpricedCount,
+      eligibleCount: totals.rows,
+      selectedCount,
+      heldCount,
+      overrideNeededCount: overrideNeededCount(rows),
+      unchangedCount: totals.unchangedRows,
+    }),
+  );
 
-  function previewPlan(): void {
-    lastError = null;
-    preview = null;
-    const token = ++previewToken;
-    const now = Date.now();
-    const { plan } = buildPlanFromRows(rows, now, myOrders, salesFloorPercent, ordersReady);
-    const held = heldCount;
-    const planRowIds = new Set(plan.rows.map((row) => row.rowId));
-    const snapshot = captureSafetySnapshot(
-      rows.filter((row) => planRowIds.has(row.rowId)),
-      safetyCtx,
-      now,
-    );
-    void invoke("workbenchPreviewPlan", plan, snapshot).then((result) => {
-      if (token !== previewToken) return;
-      if ("error" in result && typeof result.error === "string") lastError = result.error;
-      else {
-        preview = result as WorkbenchPlanValidation;
-        previewHeldCount = held;
-      }
-    });
+  const separator = $derived($locale === "zh" ? "，" : ", ");
+  const nothingToList = $derived.by(() => {
+    if (reason?.kind !== "nothing-to-list") return "";
+    if (!reason.selectedCount) return t("workbench.blocked.tick");
+    const parts = [];
+    if (reason.heldCount) parts.push(t("workbench.blocked.held", { count: reason.heldCount }));
+    const count = reason.overrideNeededCount;
+    if (count)
+      parts.push(
+        t(count === 1 ? "workbench.blocked.protectedOne" : "workbench.blocked.protectedOther", {
+          count,
+        }),
+      );
+    if (reason.unchangedCount)
+      parts.push(t("workbench.blocked.unchanged", { count: reason.unchangedCount }));
+    return parts.length
+      ? t("workbench.blocked.nothing", { reasons: parts.join(separator) })
+      : t("workbench.blocked.quantity");
+  });
+
+  const batchParts = $derived.by(() => {
+    const { newRows, updateRows, units, platinum } = totals;
+    const orders = [];
+    if (newRows) orders.push(t("workbench.totals.new", { count: newRows }));
+    if (updateRows)
+      orders.push(
+        t(updateRows === 1 ? "workbench.totals.updateOne" : "workbench.totals.updateOther", {
+          count: updateRows,
+        }),
+      );
+    return [
+      orders.join(separator),
+      t(units === 1 ? "workbench.totals.itemOne" : "workbench.totals.itemOther", { count: units }),
+      t("workbench.totals.platinum", { platinum: platinum.toLocaleString($locale) }),
+    ];
+  });
+  const heldLabel = $derived(
+    t(heldCount === 1 ? "workbench.execute.heldRowsOne" : "workbench.execute.heldRowsOther", {
+      count: heldCount,
+    }),
+  );
+  const unpricedLabel = $derived(
+    t(
+      unpricedCount === 1 ? "workbench.error.unpricedRowsOne" : "workbench.error.unpricedRowsOther",
+      { count: unpricedCount },
+    ),
+  );
+  const remaining = $derived(totals.rows - totals.batchRows);
+  const remainingLabel = $derived(
+    t(remaining === 1 ? "workbench.execute.remainingOne" : "workbench.execute.remainingOther", {
+      count: remaining,
+    }),
+  );
+
+  async function showItem(row: QueueRow | undefined): Promise<void> {
+    if (!row) return;
+    // A filter or the display cap can hide the first blocked item.
+    if (!visibleRows.includes(row)) {
+      filter = row.itemName;
+      minPlat = maxPlat = null;
+      listedFilter = "all";
+      await tick();
+    }
+    document
+      .querySelector(`[data-workbench-row="${CSS.escape(row.rowId)}"]`)
+      ?.scrollIntoView({ block: "center" });
+  }
+
+  function untickUnpriced(): void {
+    for (const row of unpricedSelectedRows(rows)) replaceRow({ ...row, selected: false });
+  }
+
+  async function signIn(): Promise<void> {
+    // Browse and Alerts don't show the sign-in form.
+    setMarketViewState({ typeTab: "sell" });
+    try {
+      const result = await invoke("popoutOpen", { kind: "section", sectionId: "market.orders" });
+      if (!result.ok) lastError = t("workbench.blocked.signInFailed");
+    } catch {
+      lastError = t("workbench.blocked.signInFailed");
+    }
+  }
+
+  async function checkSignIn(): Promise<void> {
+    if (loggedIn) return;
+    const session = await invoke("wfmGetSession");
+    if (destroyed || loggedIn || !session.loggedIn) return;
+    loggedIn = true;
+    ownUserName = session.userName;
+    await refreshOrdersAfterRun();
   }
 
   async function executePlan(): Promise<void> {
-    if (pricingPending) return;
+    if (reason || marketBusy) return;
     lastError = null;
-    const now = Date.now();
-    const { plan } = buildPlanFromRows(rows, now, myOrders, salesFloorPercent, ordersReady);
-    const held = heldCount;
-    if (plan.rows.length === 0) {
-      lastError = t("workbench.error.emptyPlan");
-      return;
-    }
+    rejectedValidation = null;
+    const { plan } = buildPlanFromRows(rows, Date.now(), myOrders, salesFloorPercent, ordersReady);
     const prices = plan.rows.map((row) => row.platinum);
+    const more = plan.rows.length - CONFIRM_ROW_PREVIEW;
     const confirmed = await confirmWithDialog(
       [
-        t("workbench.execute.confirm", {
-          rows: plan.rows.length,
-          units: plan.rows.reduce((sum, row) => sum + row.quantity, 0),
-        }),
-        // Prices are what a mispriced plan is spotted by, so they belong in the
-        // last dialog before anything is listed.
+        t(
+          totals.batchRows === 1
+            ? "workbench.execute.confirmOne"
+            : "workbench.execute.confirmOther",
+          {
+            count: totals.batchRows,
+            details: batchParts.join(separator),
+          },
+        ),
         t("workbench.execute.confirmPricing", {
-          platinum: plan.rows.reduce((sum, row) => sum + row.quantity * row.platinum, 0),
           min: Math.min(...prices),
           max: Math.max(...prices),
         }),
-        ...(held > 0 ? [t("workbench.execute.heldRows", { count: held })] : []),
-        ...plan.rows.slice(0, CONFIRM_ROW_PREVIEW).map((row) =>
-          t("workbench.execute.confirmRow", {
+        ...(heldCount ? [heldLabel] : []),
+        ...(remaining ? [remainingLabel] : []),
+        ...plan.rows.slice(0, CONFIRM_ROW_PREVIEW).map((row) => {
+          const previous = rows.find((queued) => queued.rowId === row.rowId)?.existingOrder;
+          const line = t("workbench.execute.confirmRow", {
             item: row.itemName,
             units: row.quantity,
             price: row.platinum,
-          }),
-        ),
-        ...(plan.rows.length > CONFIRM_ROW_PREVIEW
-          ? [
-              t("workbench.execute.confirmMoreRows", {
-                count: plan.rows.length - CONFIRM_ROW_PREVIEW,
-              }),
-            ]
-          : []),
+          });
+          return previous
+            ? t("workbench.execute.confirmUpdate", {
+                line,
+                units: previous.quantity,
+                price: previous.platinum,
+              })
+            : line;
+        }),
+        ...(more > 0 ? [t("workbench.execute.confirmMore", { count: more })] : []),
       ].join("\n"),
       t,
     );
-    if (!confirmed || pricingPending) return;
+    if (!confirmed || reason || marketBusy || destroyed) return;
     // Fresh snapshot at confirm time: the safety engine has the final word.
     const planRowIds = new Set(plan.rows.map((row) => row.rowId));
     const snapshot = captureSafetySnapshot(
@@ -620,11 +708,10 @@
     const result = await tradeInvoke("workbenchExecutePlan", plan, snapshot);
     setWorkbenchState(result.state);
     if (!result.started) {
-      lastError = result.error ?? t("workbench.error.notStarted");
-      if (result.validation) {
-        preview = result.validation;
-        previewHeldCount = held;
-      }
+      rejectedValidation = result.validation ?? null;
+      lastError = rejectedValidation?.planError
+        ? t(PLAN_ERROR_KEYS[rejectedValidation.planError])
+        : (result.error ?? t("workbench.error.notStarted"));
     }
   }
 
@@ -730,6 +817,8 @@
   });
 </script>
 
+<svelte:window onfocus={checkSignIn} />
+
 <ModalShell ariaLabel={t("workbench.title")} {onClose}>
   <div
     class="detail-panel flex max-h-[88vh] w-[1180px] max-w-[95vw] flex-col overflow-hidden"
@@ -821,15 +910,6 @@
           data-workbench-degraded
         >
           {t("workbench.safety.degradedRules", { rules: safetyCtx.degradedRules.join(", ") })}
-        </div>
-      {/if}
-
-      {#if lastError}
-        <div
-          class="rounded-[var(--radius-md)] border border-danger/40 bg-danger/10 p-2.5 text-sm text-danger"
-          data-workbench-error
-        >
-          {lastError}
         </div>
       {/if}
 
@@ -1106,12 +1186,12 @@
         </div>
       {/if}
 
-      {#if previewFailures.length > 0}
+      {#if rejectedRows.length > 0}
         <div
           class="rounded-[var(--radius-md)] border border-border bg-surface-card p-2.5 text-xs"
           data-workbench-preview
         >
-          {#each previewFailures as row (row.rowId)}
+          {#each rejectedRows as row (row.rowId)}
             <div class="text-danger">
               {row.name}: {t(ROW_ERROR_KEYS[row.reason ?? "bad-quantity"])}
             </div>
@@ -1161,64 +1241,119 @@
     </div>
 
     <footer
-      class="flex flex-wrap items-center gap-3 border-t border-border px-4 py-3"
+      class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-4 py-3 text-sm"
       data-workbench-footer
     >
-      <span class="text-sm text-text-secondary">
-        {t("workbench.totals", {
-          rows: totals.rows,
-          units: totals.units,
-          platinum: totals.platinum,
-        })}
+      <span class="text-text-secondary" data-workbench-totals>
+        {totals.batchRows ? batchParts.join(" · ") : t("workbench.totals.empty")}
+        {#if totals.unchangedRows}
+          · {t("workbench.totals.unchanged", { count: totals.unchangedRows })}
+        {/if}
+        {#if remaining}
+          · {remainingLabel}
+        {/if}
       </span>
       {#if heldCount > 0}
-        <span class="text-sm text-warning" data-workbench-held>
-          {t("workbench.execute.heldRows", { count: heldCount })}
-        </span>
+        <span class="text-warning" data-workbench-held>{heldLabel}</span>
       {/if}
       {#if uncheckedSalesCount > 0}
-        <span class="text-sm text-text-muted">
-          {t("workbench.execute.uncheckedSalesRows", { count: uncheckedSalesCount })}
+        <span class="text-text-muted">
+          {t(
+            uncheckedSalesCount === 1
+              ? "workbench.execute.uncheckedSalesRowsOne"
+              : "workbench.execute.uncheckedSalesRowsOther",
+            { count: uncheckedSalesCount },
+          )}
         </span>
       {/if}
-      {#if totals.rows > WORKBENCH_MAX_ROWS_PER_RUN}
-        <span class="text-sm text-warning">
-          {t("workbench.error.overCap", { cap: WORKBENCH_MAX_ROWS_PER_RUN })}
-        </span>
+      {#if unpricedCount && reason?.kind !== "unpriced"}
+        <span class="text-danger" data-workbench-unpriced>{unpricedLabel}</span>
       {/if}
-      {#if unpricedCount > 0}
-        <span class="text-sm text-danger" data-workbench-unpriced>
-          {t("workbench.error.unpricedRows", { count: unpricedCount })}
-        </span>
-      {/if}
-      {#if preview}
-        <span
-          class={preview.ok ? "text-sm text-text-secondary" : "text-sm text-danger"}
-          data-workbench-preview-summary={preview.ok ? "ok" : "invalid"}
-        >
-          {t("workbench.previewResult", {
-            units: preview.totalUnits,
-            platinum: preview.totalPlatinum,
-          })}
-          {#if previewHeldCount > 0}
-            · {t("workbench.execute.heldRows", { count: previewHeldCount })}
-          {/if}
-          {#if !preview.ok}
-            {preview.planError
-              ? t(PLAN_ERROR_KEYS[preview.planError])
-              : t("workbench.previewInvalid")}
-          {/if}
-        </span>
-      {/if}
-      <div class="ml-auto flex items-center gap-2">
-        <button
-          type="button"
-          class="btn-secondary"
-          data-workbench-preview-btn
-          onclick={previewPlan}
-        >
-          {t("workbench.preview")}
-        </button>
+      <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+        {#if lastError}
+          <span
+            class="min-w-0 break-words rounded-[var(--radius-md)] border border-danger/40 bg-danger/10 px-2 py-1 text-danger"
+            data-workbench-error
+          >
+            {lastError}
+          </span>
+        {/if}
+        {#if reason}
+          <div
+            class="flex flex-wrap items-center gap-2"
+            data-workbench-blocked-reason={reason.kind}
+          >
+            {#if reason.kind === "review-required"}
+              {t("workbench.blocked.review")}
+              <button
+                type="button"
+                class="btn-secondary"
+                data-workbench-blocked-action="show"
+                onclick={() =>
+                  document
+                    .querySelector("[data-workbench-review]")
+                    ?.scrollIntoView({ block: "center" })}
+              >
+                {t("market.reprice.showLabel")}
+              </button>
+            {:else if reason.kind === "running"}
+              {t("workbench.blocked.running", { done: doneCount, total: run?.rows.length ?? 0 })}
+            {:else if reason.kind === "signed-out"}
+              {t("workbench.blocked.signIn")}
+              <button
+                type="button"
+                class="btn-secondary"
+                data-workbench-blocked-action="signin"
+                onclick={signIn}>{t("market.signIn")}</button
+              >
+            {:else if reason.kind === "reading-orders"}
+              {t("workbench.blocked.reading")}
+            {:else if reason.kind === "orders-unreadable"}
+              {t("workbench.blocked.unreadable")}
+              <button
+                type="button"
+                class="btn-secondary"
+                data-workbench-blocked-action="retry"
+                onclick={retryOwnOrders}>{t("common.retry")}</button
+              >
+            {:else if reason.kind === "pricing"}
+              {reason.done != null && reason.total != null
+                ? t("workbench.blocked.pricing", { done: reason.done, total: reason.total })
+                : t("workbench.blocked.loading")}
+            {:else if reason.kind === "unpriced"}
+              <span class="text-danger" data-workbench-unpriced>{unpricedLabel}</span>
+              <button
+                type="button"
+                class="btn-secondary"
+                data-workbench-blocked-action="show"
+                onclick={() => showItem(unpricedSelectedRows(rows)[0])}
+                >{t("market.reprice.showLabel")}</button
+              >
+              <button
+                type="button"
+                class="btn-secondary"
+                data-workbench-blocked-action="untick"
+                onclick={untickUnpriced}
+                >{t(
+                  reason.count === 1
+                    ? "workbench.blocked.untickOne"
+                    : "workbench.blocked.untickOther",
+                )}</button
+              >
+            {:else if reason.kind === "nothing-to-list"}
+              {nothingToList}
+              {#if reason.heldCount}
+                <button
+                  type="button"
+                  class="btn-secondary"
+                  data-workbench-blocked-action="show-held"
+                  onclick={() => showItem(heldSelectedRows(rows, salesFloorPercent)[0])}
+                  >{t("workbench.blocked.showHeld")}</button
+                >
+              {/if}
+            {/if}
+          </div>
+        {/if}
         {#if running}
           <button type="button" class="btn-danger" data-workbench-cancel onclick={cancelRun}>
             {t(mainState?.phase === "cancelling" ? "workbench.cancelling" : "workbench.cancel")}
@@ -1227,19 +1362,18 @@
         <button
           type="button"
           class="btn-primary px-6 py-2.5 text-base"
-          disabled={!loggedIn ||
-            !ordersReady ||
-            ordersBusy ||
-            running ||
-            pricingPending ||
-            reviewRequired ||
-            unpricedCount > 0 ||
-            totals.rows === 0}
+          disabled={reason !== null || marketBusy}
           title={!loggedIn ? t("workbench.signInHint") : undefined}
           data-workbench-execute
           onclick={() => void executePlan()}
         >
-          {t("workbench.execute")}
+          {#if remaining}
+            {t("workbench.execute.first", { batch: totals.batchRows, total: totals.rows })}
+          {:else if totals.batchRows}
+            {t("workbench.execute.count", { count: totals.batchRows })}
+          {:else}
+            {t("workbench.execute")}
+          {/if}
         </button>
       </div>
     </footer>
