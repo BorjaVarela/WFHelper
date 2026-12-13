@@ -76,8 +76,8 @@ async function loadModules(
   }
   const bulk = await import("../../../src/components/market/alerts/alertBulkSell.js");
   const selection = await import("../../../src/stores/inventorySelection.js");
-  const { toasts } = await import("../../../src/stores/toasts.js");
-  return { bulk, selection, store, toasts, pushState, listeners };
+  const { addToast, toasts } = await import("../../../src/stores/toasts.js");
+  return { bulk, selection, store, addToast, toasts, pushState, listeners };
 }
 
 afterEach(() => {
@@ -116,30 +116,36 @@ describe("selectionKeysForAlertRule", () => {
 describe("openBulkSellForAlertRule", () => {
   const items = [parsedItem({ inventoryKey: "a" }), parsedItem({ inventoryKey: "b" })];
 
-  it("announces the count and restores the original picks even after another alert", async () => {
+  it("restores the original picks and clears the toast even after another alert", async () => {
     const { bulk, selection, toasts, listeners } = await loadModules();
     selection.selectKeys(["prior"]);
     bulk.openBulkSellForAlertRule(itemRule(), items, LOOKUP, []);
     expect(get(toasts)[0]).toMatchObject({
       level: "info",
-      message: "Selection replaced with 2 items for this alert",
+      message:
+        "Bulk Sell opened with 2 items for this alert. Close it without listing to get your earlier selection back.",
     });
     bulk.openBulkSellForAlertRule(itemRule(), items.slice(0, 1), LOOKUP, []);
     expect(get(toasts)).toHaveLength(1);
     expect([...get(selection.inventorySelection)]).toEqual(["a"]);
     selection.bulkSellOpen.set(false);
     expect([...get(selection.inventorySelection)]).toEqual(["prior"]);
+    expect(get(toasts)).toHaveLength(0);
     expect(listeners.size).toBe(0);
   });
 
-  it("keeps a user's changed selection on close", async () => {
-    const { bulk, selection, toasts } = await loadModules();
+  it("keeps a user's changed selection and dismisses only the alert toast on close", async () => {
+    const { bulk, selection, addToast, toasts } = await loadModules();
+    const unrelatedToastId = addToast({ message: "An unrelated notification", sticky: true });
     selection.selectKeys(["prior"]);
     bulk.openBulkSellForAlertRule(itemRule(), items.slice(0, 1), LOOKUP, []);
-    expect(get(toasts)[0]?.message).toBe("Selection replaced with 1 item for this alert");
+    expect(get(toasts)[0]?.message).toBe(
+      "Bulk Sell opened with 1 item for this alert. Close it without listing to get your earlier selection back.",
+    );
     selection.selectKeys(["edited"]);
     selection.bulkSellOpen.set(false);
     expect([...get(selection.inventorySelection)]).toEqual(["edited"]);
+    expect(get(toasts).map((toast) => toast.id)).toEqual([unrelatedToastId]);
   });
 
   it("restores the prior selection when the initial idle state has a finished run", async () => {
@@ -159,17 +165,19 @@ describe("openBulkSellForAlertRule", () => {
     { phase: "cancelling" },
     { phase: "idle", run: { planId: "new", startedAt: 1, rows: [] } },
   ] satisfies Partial<WorkbenchState>[])(
-    "keeps the alert picks after a run ($phase)",
+    "keeps the alert picks and clears the toast after a run ($phase)",
     async (state) => {
-      const { bulk, selection, pushState, listeners } = await loadModules();
+      const { bulk, selection, toasts, pushState, listeners } = await loadModules();
       selection.selectKeys(["prior"]);
       bulk.openBulkSellForAlertRule(itemRule(), items, LOOKUP, []);
       expect(listeners.size).toBe(1);
       await Promise.resolve();
       pushState(state);
       pushState({ phase: "idle" });
+      expect(get(toasts)).toHaveLength(1);
       selection.bulkSellOpen.set(false);
       expect([...get(selection.inventorySelection)]).toEqual(["a", "b"]);
+      expect(get(toasts)).toHaveLength(0);
       expect(listeners.size).toBe(0);
     },
   );
@@ -186,7 +194,9 @@ describe("openBulkSellForAlertRule", () => {
       expect([...get(selection.inventorySelection)]).toEqual(["a", "b"]);
 
       bulk.openBulkSellForAlertRule(itemRule(), [], LOOKUP, []);
-      expect(get(toasts)[0]?.message).toBe("Selection replaced with 0 items for this alert");
+      expect(get(toasts)[0]?.message).toBe(
+        "Bulk Sell opened with 0 items for this alert. Close it without listing to get your earlier selection back.",
+      );
       selection.bulkSellOpen.set(false);
       expect([...get(selection.inventorySelection)]).toEqual(["a", "b"]);
     },

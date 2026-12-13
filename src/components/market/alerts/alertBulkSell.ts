@@ -11,7 +11,7 @@ import {
   selectKeys,
   type SavedSelection,
 } from "../../../stores/inventorySelection.js";
-import { addToast } from "../../../stores/toasts.js";
+import { addToast, removeToast } from "../../../stores/toasts.js";
 import type { MarketAlertRule } from "../../../../config/shared/marketAlertTypes.js";
 import type { WorkbenchRunProgress } from "../../../../config/shared/tradeWorkbenchTypes.js";
 import type { ParsedItem } from "../../../types/inventory.js";
@@ -112,6 +112,15 @@ function stashSelection(keys: ReadonlySet<string>): void {
     }
   });
 
+  const count = keys.size;
+  const toastId = addToast({
+    level: "info",
+    message: get(tr)(
+      count === 1 ? "marketAlerts.sellSelectionReplacedOne" : "marketAlerts.sellSelectionReplaced",
+      { count },
+    ),
+  });
+
   let opened = false;
   const stopModal = bulkSellOpen.subscribe((open) => {
     if (open) {
@@ -126,15 +135,7 @@ function stashSelection(keys: ReadonlySet<string>): void {
     if (!runStarted && sameSelection(get(inventorySelection), expected)) {
       selectKeys(previous, "replace");
     }
-  });
-
-  const count = keys.size;
-  addToast({
-    level: "info",
-    message: get(tr)(
-      count === 1 ? "marketAlerts.sellSelectionReplacedOne" : "marketAlerts.sellSelectionReplaced",
-      { count },
-    ),
+    removeToast(toastId);
   });
 }
 

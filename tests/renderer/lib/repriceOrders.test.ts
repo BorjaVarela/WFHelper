@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   buildRepriceRows,
   priceRepriceRow,
-  REPRICE_AVERAGE_DEFAULTS,
   REPRICE_STRATEGY_IDS,
   repriceRowsToSend,
   repriceTotals,
@@ -46,10 +45,6 @@ describe("Reprice Orders strategies", () => {
       "percent-offset",
       "bounded-cheapest-average",
     ]);
-  });
-
-  it("matches the Bulk Sell bounded average defaults", () => {
-    expect(REPRICE_AVERAGE_DEFAULTS).toEqual({ count: 5, thresholdPercent: 10 });
   });
 });
 

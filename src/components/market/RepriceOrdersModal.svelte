@@ -6,6 +6,7 @@
   import { loadQueueMarketData } from "../../lib/tradeWorkbench/queueModel.js";
   import { ignoredListingsLabel, STRATEGY_KEYS } from "../../lib/tradeWorkbench/strategyLabels.js";
   import {
+    BOUNDED_AVERAGE_DEFAULTS,
     DEFAULT_DAMPING_RULE,
     isMedianStrategy,
     type StrategyConfig,
@@ -14,7 +15,6 @@
   import {
     buildRepriceRows,
     priceRepriceRow,
-    REPRICE_AVERAGE_DEFAULTS,
     REPRICE_STRATEGY_IDS,
     repriceRowsToSend,
     repriceTotals,
@@ -64,8 +64,8 @@
   );
   let strategyId = $state<(typeof REPRICE_STRATEGY_IDS)[number]>("cheapest-minus-one");
   let percentOffset = $state(-5);
-  let averageCount = $state(REPRICE_AVERAGE_DEFAULTS.count);
-  let averageThreshold = $state(REPRICE_AVERAGE_DEFAULTS.thresholdPercent);
+  let averageCount = $state(BOUNDED_AVERAGE_DEFAULTS.count);
+  let averageThreshold = $state(BOUNDED_AVERAGE_DEFAULTS.thresholdPercent);
   let medianOffset = $state(0);
   let medianLoads = $state(0);
   let loading = $state(false);

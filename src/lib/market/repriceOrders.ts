@@ -17,8 +17,6 @@ export const REPRICE_STRATEGY_IDS = WORKBENCH_STRATEGY_IDS.filter(
   (id) => id !== "manual" && id !== "target-margin",
 );
 
-export const REPRICE_AVERAGE_DEFAULTS = { count: 5, thresholdPercent: 10 };
-
 export interface RepriceRow {
   rowId: string;
   order: WfmOrder;
