@@ -2235,6 +2235,8 @@
   "marketAlerts.lastHitAt": "Last hit {time}",
   "marketAlerts.sellSelection": "Bulk sell selection",
   "marketAlerts.sellSelectionItem": "Just this item",
+  "marketAlerts.sellSelectionReplaced": "Selection replaced with {count} items for this alert",
+  "marketAlerts.sellSelectionReplacedOne": "Selection replaced with {count} item for this alert",
   "marketAlerts.matchShort": "Match",
   "analysis.title": "Market Analysis",
   "analysis.unavailable": "The trade ledger is not available in this build.",
