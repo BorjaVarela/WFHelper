@@ -2088,6 +2088,7 @@
   "workbench.status.stale": "Nicht aktualisiert",
   "workbench.status.unticked": "Nicht ausgewählt",
   "workbench.status.update": "Ändern von {from}p auf {to}p",
+  "workbench.status.updateQuantity": "Menge ändern von {from} auf {to}",
   "workbench.status.waiting": "Wartet",
   "workbench.status.zero-qty": "Menge 0, nicht eingestellt",
   "workbench.strategy.match-cheapest": "Günstigsten übernehmen",

@@ -2108,6 +2108,7 @@
   "workbench.status.stale": "Not updated",
   "workbench.status.unticked": "Not ticked",
   "workbench.status.update": "Update {from}p → {to}p",
+  "workbench.status.updateQuantity": "Update qty {from} → {to}",
   "workbench.status.waiting": "Waiting",
   "workbench.status.zero-qty": "Qty 0, not listed",
   "workbench.strategy.match-cheapest": "Match cheapest",

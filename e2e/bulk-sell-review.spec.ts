@@ -178,9 +178,7 @@ test.describe("Bulk sell review", () => {
     await setLayoutViewport(page, 1440, 1200);
     await expect(row.locator("[data-workbench-row-safe]")).toHaveText("4 / 2");
     await expect(row.locator("[data-workbench-qty]")).toHaveValue("2");
-    await expect(row.locator("[data-workbench-row-change]")).toHaveText(
-      "listed at 59p · qty 4 → 2",
-    );
+    await expect(row.locator("[data-workbench-row-change]")).toHaveText("Update qty 4 → 2");
     await row.screenshot({
       animations: "disabled",
       path: test.info().outputPath("bulk-sell-update-qty-lowered-row.png"),
@@ -189,11 +187,7 @@ test.describe("Bulk sell review", () => {
     await footer.locator("[data-workbench-execute]").click();
     const line = footer.locator("[data-workbench-confirm-line]");
     await expect(line).toHaveAttribute("data-workbench-confirm-mode", "update");
-    await expect(line.getByRole("cell")).toHaveText([
-      "Bronco Prime Receiver",
-      "4 → 2",
-      "59p → 59p",
-    ]);
+    await expect(line.getByRole("cell")).toHaveText(["Bronco Prime Receiver", "4 → 2", "59p"]);
     await capture(page, "update-qty-lowered");
   });
 

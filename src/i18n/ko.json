@@ -2019,6 +2019,7 @@
   "workbench.row.liquidity": "판매자 {count}명",
   "workbench.row.spread": "가격 차 {spread}플",
   "workbench.row.noMarketData": "마켓 데이터 없음",
+  "workbench.status.updateQuantity": "수량 수정 {from} → {to}",
   "workbench.strategy.match-cheapest": "최저가에 맞춤",
   "workbench.strategy.cheapest-minus-one": "최저가 - 1플",
   "workbench.strategy.percent-offset": "비율 조정",

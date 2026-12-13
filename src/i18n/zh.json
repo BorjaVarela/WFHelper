@@ -2088,6 +2088,7 @@
   "workbench.status.stale": "未更新",
   "workbench.status.unticked": "未勾选",
   "workbench.status.update": "改价 {from}p → {to}p",
+  "workbench.status.updateQuantity": "改数量 {from} → {to}",
   "workbench.status.waiting": "等待中",
   "workbench.status.zero-qty": "数量为 0，未上架",
   "workbench.strategy.match-cheapest": "匹配最低价",
