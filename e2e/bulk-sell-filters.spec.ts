@@ -8,7 +8,7 @@ import {
   openView,
   type ElectronTestHarness,
 } from "./electronTestHarness";
-import { stubWfmPublicGet } from "./wfmPublicStub";
+import { patchWfmPublicFixture, stubWfmPublicGet } from "./wfmPublicStub";
 
 // Akbronco Prime reserves two built Bronco Primes, so three receivers leave one
 // the queue is allowed to offer.
@@ -38,7 +38,7 @@ test.describe("Bulk sell filters", () => {
         });
       },
     });
-    await stubWfmPublicGet(harness.app, { ordersOffline: true });
+    await stubWfmPublicGet(harness.app, { ordersOffline: true, ordersHeld: true });
     page = harness.page;
     await openView(page, "inventory");
     await page.locator('[data-tour-tab="all_parts"]').click();
@@ -53,6 +53,28 @@ test.describe("Bulk sell filters", () => {
 
   test.afterAll(async () => {
     await closeElectronTestHarness(harness);
+  });
+
+  test("shows progress and a Stop button while prices load", async () => {
+    if (!harness) throw new Error("Electron test harness was not initialized");
+    const progress = page.locator("[data-workbench-price-progress]");
+    const stop = page.locator("[data-workbench-price-stop]");
+
+    try {
+      await expect(progress).toHaveAttribute("data-workbench-price-progress", "0/1", {
+        timeout: 30_000,
+      });
+      await expect(progress).toBeVisible();
+      await expect(progress).toHaveText("Checked prices: 0 of 1");
+      await expect(stop).toBeVisible();
+      await expect(page.locator("[data-workbench-load-market]")).toHaveCount(0);
+      await page.screenshot({ path: test.info().outputPath("bulk-sell-loading.png") });
+      await stop.click();
+    } finally {
+      await patchWfmPublicFixture(harness.app, { ordersOffline: true, ordersHeld: false });
+    }
+
+    await expect(stop).toHaveCount(0);
   });
 
   test("the queue toolbar offers plat bounds, a listing filter and bulk ticks", async () => {
