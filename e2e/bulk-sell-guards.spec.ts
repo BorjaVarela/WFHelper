@@ -53,7 +53,7 @@ async function launchPriceGuards(env: Record<string, string> = {}) {
   });
 }
 
-async function loadMarket(page: Page) {
+async function openQueue(page: Page) {
   await openView(page, "inventory");
   await page.locator('[data-tour-tab="all_parts"]').click();
   await expect(page.locator(`[data-inventory-card="${RECEIVER}"]`)).toBeVisible({
@@ -65,13 +65,11 @@ async function loadMarket(page: Page) {
   await page.locator("[data-bulk-sell-open]").click();
   const row = page.locator("[data-workbench-row]");
   await expect(row).toBeVisible({ timeout: 30_000 });
-  await page.locator("[data-workbench-select-all]").click();
-  await page.locator("[data-workbench-load-market]").click();
   return row;
 }
 
 async function openPricedQueue(page: Page) {
-  const row = await loadMarket(page);
+  const row = await openQueue(page);
 
   await expect(row.getByText(/^59p \(\d+%\)/)).toBeVisible({ timeout: 30_000 });
   await expect(row.getByText("48h avg sale 150p", { exact: true })).toBeVisible({
@@ -89,6 +87,13 @@ test.describe("Bulk sell price guards", () => {
     harness = await launchPriceGuards();
     page = harness.page;
     await openPricedQueue(page);
+    await expect(page.locator("[data-workbench-load-market]")).toHaveCount(0);
+    await expect(page.locator("[data-workbench-apply-strategy]")).toHaveCount(0);
+    await expect(page.locator("[data-workbench-price-progress]")).toHaveAttribute(
+      "data-workbench-price-progress",
+      "1/1",
+    );
+    await page.screenshot({ path: test.info().outputPath("bulk-sell-auto-priced.png") });
   });
 
   test.afterAll(async () => {
@@ -147,10 +152,26 @@ test.describe("Bulk sell price guards", () => {
     await expect(held).toHaveCount(0);
     await expect(page.locator("[data-workbench-totals]")).toHaveText("1 new · 1 item · 59p total");
     await outlier.fill("0");
-    await page.locator("[data-workbench-apply-strategy]").click();
     const row = page.locator("[data-workbench-row]");
     await expect(row.getByText(/^1p \(\d+%\)/)).toBeVisible();
     await expect(row.getByText("ignored 1 listing at 1p")).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath("bulk-sell-live-guard.png") });
+  });
+
+  test("shows a pricing hint while a price guard is empty", async () => {
+    const guards = page.getByRole("group", { name: /price guards/i });
+    const minUndercutters = guards.getByLabel("Min. undercutters", { exact: true });
+    const previousValue = await minUndercutters.inputValue();
+    const hint = page.locator("[data-workbench-pricing-invalid]");
+
+    await minUndercutters.fill("");
+    await expect(hint).toBeVisible();
+    await expect(hint).toHaveText("Prices update once every pricing field has a number.");
+    await hint.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath("bulk-sell-pricing-invalid.png") });
+
+    await minUndercutters.fill(previousValue);
+    await expect(hint).toHaveCount(0);
   });
 });
 
@@ -291,7 +312,7 @@ test.describe("Bulk sell with unavailable recent sales", () => {
       },
     });
     const { page } = harness;
-    const row = await loadMarket(page);
+    const row = await openQueue(page);
 
     await expect(
       row.getByText("48h sales unavailable, floor not checked", { exact: true }),

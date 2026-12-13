@@ -44,8 +44,22 @@ import type { WfmOrder } from "../../types/market.js";
 
 export const DEFAULT_SALES_FLOOR_PERCENT = 60;
 
-export function pricingLoadsPending(medianLoads: number, salesLoads: number): boolean {
-  return medianLoads > 0 || salesLoads > 0;
+export function pricingLoadsPending(loads: {
+  medianLoads: number;
+  salesLoads: number;
+  awaitingSales: number;
+  applyPending: boolean;
+  marketLoading: boolean;
+  inputsInvalid: boolean;
+}): boolean {
+  return (
+    loads.medianLoads > 0 ||
+    loads.salesLoads > 0 ||
+    loads.awaitingSales > 0 ||
+    loads.applyPending ||
+    loads.marketLoading ||
+    loads.inputsInvalid
+  );
 }
 
 export type WorkbenchQueueWarning =
@@ -376,7 +390,7 @@ export function attachMarketData(
 }
 
 export function rowsNeedingMarketData(rows: readonly WorkbenchQueueRow[]): WorkbenchQueueRow[] {
-  return rows.filter((row) => row.selected && !row.sellBook);
+  return rows.filter((row) => row.selected && row.quantity > 0 && !row.sellBook);
 }
 
 export function rowsMissingSalesReference(
@@ -384,6 +398,37 @@ export function rowsMissingSalesReference(
   isLoading: (row: WorkbenchQueueRow) => boolean,
 ): WorkbenchQueueRow[] {
   return rows.filter((row) => row.sellBook && row.salesMedian48h == null && !isLoading(row));
+}
+
+export function salesMedianWriteIds(
+  rowIds: readonly string[],
+  loadTokens: ReadonlyMap<string, Promise<void>>,
+  settledToken: Promise<void>,
+  stopped: boolean,
+): ReadonlySet<string> {
+  return new Set(stopped ? [] : rowIds.filter((id) => loadTokens.get(id) === settledToken));
+}
+
+export async function loadSalesReferencesForApply(
+  targets: readonly WorkbenchQueueRow[],
+  {
+    getCurrentTargets,
+    loadTokens,
+    load,
+    isCancelled,
+  }: {
+    getCurrentTargets: () => readonly WorkbenchQueueRow[];
+    loadTokens: ReadonlyMap<string, Promise<void>>;
+    load: (rows: WorkbenchQueueRow[]) => Promise<void>;
+    isCancelled: () => boolean;
+  },
+): Promise<void> {
+  const isLoading = (row: WorkbenchQueueRow) => loadTokens.has(row.rowId);
+  const pending = new Set(targets.map((row) => loadTokens.get(row.rowId)));
+  await Promise.all([...pending, load(targets.filter((row) => !isLoading(row)))]);
+  if (isCancelled()) return;
+  // A superseded load can settle before its workers reach every row.
+  await load(rowsMissingSalesReference(getCurrentTargets(), isLoading));
 }
 
 interface QueueMarketBook {
@@ -400,6 +445,8 @@ interface QueueMarketLoadOptions<T extends MarketLoadRow> {
   onRow: (row: T, book: QueueMarketBook | null) => void;
   minIntervalMs?: number;
   isCancelled?: () => boolean;
+  /** Discard an in-flight result if the modal closed before it arrived. */
+  isClosed?: () => boolean;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
 }
@@ -442,6 +489,10 @@ export async function loadQueueMarketData<T extends MarketLoadRow>(
     }
     lastStartedAt = now();
     const book = await options.fetchBook(target);
+    if (options.isClosed?.()) {
+      summary.cancelled = true;
+      break;
+    }
     if (book?.sell) summary.loaded += 1;
     else summary.failedRowIds.push(target.rowId);
     options.onRow(target, book);
@@ -472,6 +523,12 @@ export function applyStrategy(
   return next.salesFloorAcknowledgedPrice === effectivePrice(next)
     ? next
     : clearSalesFloorAcknowledgement(next);
+}
+
+export function setRowManualPrice(row: WorkbenchQueueRow, price: number | null): WorkbenchQueueRow {
+  const manualPrice = price != null && price >= 1 ? Math.round(price) : null;
+  const next = { ...row, manualPrice };
+  return effectivePrice(next) === effectivePrice(row) ? next : clearSalesFloorAcknowledgement(next);
 }
 
 /** Crossing the safe count clears any previous acknowledgement, so protection has

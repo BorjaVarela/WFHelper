@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { buildSafetyContext, safeToList } from "../../../../src/lib/inventory/safetyRules.js";
+import { createApplyGeneration } from "../../../../src/lib/tradeWorkbench/liveApply.js";
+import { createMedianLoader } from "../../../../src/lib/tradeWorkbench/medianReference.js";
 import {
   acknowledgeRowOverride,
   acknowledgeSalesFloor,
@@ -22,6 +24,7 @@ import {
   filterQueueRows,
   heldSelectedRows,
   loadQueueMarketData,
+  loadSalesReferencesForApply,
   overrideNeededCount,
   planTotals,
   pricingLoadsPending,
@@ -37,7 +40,9 @@ import {
   rowWarnings,
   rowsMissingSalesReference,
   rowsNeedingMarketData,
+  salesMedianWriteIds,
   selectionKeyFor,
+  setRowManualPrice,
   setRowQuantity,
   unpricedHiddenCount,
   unpricedSelectedRows,
@@ -705,11 +710,56 @@ describe("sales floor", () => {
     );
   }
 
-  it("waits for sales prices even when no median strategy is loading", () => {
-    expect(pricingLoadsPending(0, 2)).toBe(true);
-    expect(pricingLoadsPending(0, 1)).toBe(true);
-    expect(pricingLoadsPending(1, 0)).toBe(true);
-    expect(pricingLoadsPending(0, 0)).toBe(false);
+  it("keeps pricing pending until all loads are idle and pricing inputs are valid", () => {
+    const idle = {
+      medianLoads: 0,
+      salesLoads: 0,
+      awaitingSales: 0,
+      applyPending: false,
+      marketLoading: false,
+      inputsInvalid: false,
+    };
+    expect(pricingLoadsPending(idle)).toBe(false);
+    expect(pricingLoadsPending({ ...idle, medianLoads: 1 })).toBe(true);
+    expect(pricingLoadsPending({ ...idle, salesLoads: 1 })).toBe(true);
+    expect(pricingLoadsPending({ ...idle, awaitingSales: 1 })).toBe(true);
+    expect(pricingLoadsPending({ ...idle, applyPending: true })).toBe(true);
+    expect(pricingLoadsPending({ ...idle, marketLoading: true })).toBe(true);
+    expect(pricingLoadsPending({ ...idle, inputsInvalid: true })).toBe(true);
+  });
+
+  it("preserves a manual price when the strategy and order book change", () => {
+    const row = { ...suggested(20), manualPrice: 33 };
+    const updated = attachMarketData(row, sellBook(40), null, []);
+    const repriced = applyStrategy(updated, { id: "cheapest-minus-one" }, null);
+    expect(repriced.suggestion?.price).toBe(39);
+    expect(repriced.manualPrice).toBe(33);
+    expect(effectivePrice(repriced)).toBe(33);
+  });
+
+  it("rounds manual prices and clears missing or sub-unit prices", () => {
+    const row = setRowManualPrice(suggested(20), 12.6);
+    expect(row.manualPrice).toBe(13);
+    for (const price of [0, -1, null, 0.9]) {
+      expect(setRowManualPrice(row, price).manualPrice).toBeNull();
+    }
+  });
+
+  it("keeps confirmation when the effective price stays the same", () => {
+    const confirmed = acknowledgeSalesFloor(suggested(20));
+    const manual = setRowManualPrice(confirmed, 19.6);
+    expect(manual.salesFloorAcknowledgedPrice).toBe(20);
+    expect(setRowManualPrice(manual, null).salesFloorAcknowledgedPrice).toBe(20);
+  });
+
+  it("drops confirmation on a price change even if the old price returns", () => {
+    const confirmed = acknowledgeSalesFloor(suggested(20));
+    const changed = setRowManualPrice(confirmed, 25);
+    expect(changed.salesFloorAcknowledgedPrice).toBeNull();
+    const restored = setRowManualPrice(changed, null);
+    expect(effectivePrice(restored)).toBe(20);
+    expect(restored.salesFloorAcknowledgedPrice).toBeNull();
+    expect(rowHeldBySalesFloor(restored)).toBe(true);
   });
 
   it("flags a finished sales check without a reference and keeps the row executable", () => {
@@ -1180,16 +1230,103 @@ describe("workbench market loading", () => {
     expect(targets.map((row) => row.rowId)).toEqual([missing.rowId, unselected.rowId]);
   });
 
-  it("targets every selected row that has no order book, with no slice", () => {
-    const rows = pricedRows(134);
+  it("lets only a completed sales load that still owns a row write its result", async () => {
+    const settledToken = Promise.resolve();
+    const replacementToken = Promise.resolve();
+    const loadTokens = new Map([
+      ["owned", settledToken],
+      ["reassigned", replacementToken],
+    ]);
+    const rowIds = ["owned", "reassigned", "cleared"];
+
+    await settledToken;
+
+    expect(salesMedianWriteIds(rowIds, loadTokens, settledToken, true).size).toBe(0);
+    expect([...salesMedianWriteIds(rowIds, loadTokens, settledToken, false)]).toEqual(["owned"]);
+  });
+
+  it("reloads rows from a superseded sales load before pricing with the newer offset", async () => {
+    let rows = pricedRows(2).map((row) => ({
+      ...row,
+      sellBook: sellBook(40),
+      manualPrice: null,
+    }));
+    let finishFirstFetch!: (median: number) => void;
+    const firstFetch = new Promise<number>((resolve) => {
+      finishFirstFetch = resolve;
+    });
+    const fetch48h = vi
+      .fn<(slug: string, rank: number | null) => Promise<number | null>>()
+      .mockReturnValueOnce(firstFetch)
+      .mockResolvedValueOnce(41)
+      .mockResolvedValueOnce(53);
+    const loader = createMedianLoader({ fetch48h, fetchHistory: vi.fn(), concurrency: 1 });
+    const loadTokens = new Map<string, Promise<void>>();
+    const generation = createApplyGeneration();
+    const strategy = "median-48h";
+
+    async function load(targets: WorkbenchQueueRow[], isCancelled: () => boolean) {
+      if (targets.length === 0) return;
+      const token = loader.load(strategy, targets, isCancelled);
+      const ids = targets.map((row) => row.rowId);
+      for (const id of ids) loadTokens.set(id, token);
+      try {
+        await token;
+        const writeIds = salesMedianWriteIds(ids, loadTokens, token, isCancelled());
+        rows = rows.map((row) =>
+          writeIds.has(row.rowId)
+            ? { ...row, salesMedian48h: loader.peek(strategy, row)?.median ?? null }
+            : row,
+        );
+      } finally {
+        for (const id of ids) {
+          if (loadTokens.get(id) === token) loadTokens.delete(id);
+        }
+      }
+    }
+
+    const oldCancelled = generation.start();
+    const oldTargets = vi.fn(() => rows);
+    const oldApply = loadSalesReferencesForApply(rows, {
+      getCurrentTargets: oldTargets,
+      loadTokens,
+      load: (targets) => load(targets, oldCancelled),
+      isCancelled: oldCancelled,
+    });
+    const newCancelled = generation.start();
+    const newApply = loadSalesReferencesForApply(rows, {
+      getCurrentTargets: () => rows,
+      loadTokens,
+      load: (targets) => load(targets, newCancelled),
+      isCancelled: newCancelled,
+    });
+
+    expect(fetch48h.mock.calls.map(([slug]) => slug)).toEqual(["item_0"]);
+    finishFirstFetch(40);
+    await Promise.all([oldApply, newApply]);
+
+    expect(oldTargets).not.toHaveBeenCalled();
+    expect(fetch48h.mock.calls.map(([slug]) => slug)).toEqual(["item_0", "item_0", "item_1"]);
+    expect(loadTokens.size).toBe(0);
+    expect(rows.map((row) => row.salesMedian48h)).toEqual([41, 53]);
+    const config = { id: strategy, offsetPlat: -2 } as const;
+    const prices = rows.map(
+      (row) =>
+        applyStrategy(row, config, null, undefined, loader.peek(strategy, row)).suggestion?.price,
+    );
+    expect(prices).toEqual([39, 51]);
+  });
+
+  it("targets every selected row with positive quantity and no order book", () => {
+    const rows = pricedRows(134).map((row) => ({ ...row, quantity: 1 }));
     const targets = rowsNeedingMarketData([
       { ...rows[0], sellBook: sellBook(10) },
       { ...rows[1], selected: false },
-      ...rows.slice(2),
+      { ...rows[2], quantity: 0 },
+      { ...rows[3], quantity: -1 },
+      ...rows.slice(4),
     ]);
-    expect(targets).toHaveLength(132);
-    expect(targets.map((row) => row.rowId)).not.toContain("r0");
-    expect(targets.map((row) => row.rowId)).not.toContain("r1");
+    expect(targets).toEqual(rows.slice(4));
   });
 
   it("works through every target and paces the requests it sends", async () => {
@@ -1250,6 +1387,88 @@ describe("workbench market loading", () => {
     expect(fetched).toEqual(["r0", "r1", "r2"]);
     expect(summary.cancelled).toBe(true);
     expect(summary.loaded).toBe(3);
+  });
+
+  it("stops before the next fetch when cancelled during the pacing gap", async () => {
+    let cancelled = false;
+    const fetched: string[] = [];
+    const summary = await loadQueueMarketData(pricedRows(2), {
+      now: () => 0,
+      sleep: async () => {
+        cancelled = true;
+      },
+      isCancelled: () => cancelled,
+      fetchBook: async (row) => {
+        fetched.push(row.rowId);
+        return { sell: sellBook(10), buy: null };
+      },
+      onRow: () => {},
+    });
+    expect(fetched).toEqual(["r0"]);
+    expect(summary).toEqual({ loaded: 1, failedRowIds: [], cancelled: true });
+  });
+
+  it("discards an in-flight book when the modal closes", async () => {
+    let closed = false;
+    const rows = pricedRows(2);
+    const book = { sell: sellBook(10), buy: null };
+    let resolveBook!: (value: typeof book) => void;
+    const fetchBook = vi
+      .fn(async () => book)
+      .mockImplementationOnce(
+        () =>
+          new Promise<typeof book>((resolve) => {
+            resolveBook = resolve;
+          }),
+      );
+    const onRow = vi.fn();
+    const loading = loadQueueMarketData(rows, {
+      now: () => 0,
+      sleep: async () => {},
+      isClosed: () => closed,
+      fetchBook,
+      onRow,
+    });
+
+    expect(fetchBook).toHaveBeenCalledWith(rows[0]);
+    closed = true;
+    resolveBook(book);
+
+    expect(await loading).toEqual({ loaded: 0, failedRowIds: [], cancelled: true });
+    expect(fetchBook).toHaveBeenCalledTimes(1);
+    expect(onRow).not.toHaveBeenCalled();
+  });
+
+  it("delivers an in-flight book when Stop is requested", async () => {
+    let cancelled = false;
+    const rows = pricedRows(2);
+    const book = { sell: sellBook(10), buy: null };
+    let resolveBook!: (value: typeof book) => void;
+    const fetchBook = vi
+      .fn(async () => book)
+      .mockImplementationOnce(
+        () =>
+          new Promise<typeof book>((resolve) => {
+            resolveBook = resolve;
+          }),
+      );
+    const onRow = vi.fn();
+    const loading = loadQueueMarketData(rows, {
+      now: () => 0,
+      sleep: async () => {},
+      isCancelled: () => cancelled,
+      fetchBook,
+      onRow,
+    });
+
+    expect(fetchBook).toHaveBeenCalledWith(rows[0]);
+    cancelled = true;
+    resolveBook(book);
+
+    expect(await loading).toEqual({ loaded: 1, failedRowIds: [], cancelled: true });
+    expect(fetchBook).toHaveBeenCalledTimes(1);
+    expect(onRow).toHaveBeenCalledTimes(1);
+    expect(onRow).toHaveBeenCalledWith(rows[0], book);
   });
 
   it("records rows whose fetch returned no book and still advances progress", async () => {

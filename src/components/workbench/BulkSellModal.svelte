@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
 
   import WorkbenchQueueRow from "./WorkbenchQueueRow.svelte";
@@ -23,6 +23,10 @@
   import { confirmWithDialog, invoke, tradeInvoke } from "../../lib/ipc.js";
   import { locale, tr, type MessageKey } from "../../lib/i18n.js";
   import { numOrUndef } from "../../lib/numberInput.js";
+  import {
+    createApplyGeneration,
+    createDebouncedRunner,
+  } from "../../lib/tradeWorkbench/liveApply.js";
   import { fetchRowBook } from "../../lib/tradeWorkbench/rowBook.js";
   import {
     DEFAULT_DAMPING_RULE,
@@ -30,7 +34,6 @@
     normalizeGuardPercent,
     WORKBENCH_STRATEGY_IDS,
     type StrategyConfig,
-    type WorkbenchStrategyId,
   } from "../../lib/tradeWorkbench/pricingStrategies.js";
   import { workbenchMedianLoader } from "../../lib/tradeWorkbench/medianReference.js";
   import {
@@ -48,6 +51,7 @@
     filterQueueRows,
     heldSelectedRows,
     loadQueueMarketData,
+    loadSalesReferencesForApply,
     mergeQueueRows,
     overrideNeededCount,
     planTotals,
@@ -58,6 +62,8 @@
     rowSafetyKey,
     rowsMissingSalesReference,
     rowsNeedingMarketData,
+    salesMedianWriteIds,
+    setRowManualPrice,
     setRowQuantity,
     unpricedHiddenCount,
     unpricedSelectedRows,
@@ -66,7 +72,9 @@
   } from "../../lib/tradeWorkbench/queueModel.js";
   import {
     markQueueMarketFetched,
+    readCachedQueuePricingSettings,
     readCachedQueueRows,
+    writeCachedQueuePricingSettings,
     writeCachedQueueRows,
   } from "../../lib/tradeWorkbench/queueCache.js";
   import { STRATEGY_KEYS } from "../../lib/tradeWorkbench/strategyLabels.js";
@@ -167,17 +175,23 @@
   // Captured at init: the persist effect below flushes on mount, so it would
   // overwrite the cache with the empty starting rows before the async open reads it.
   const restoredRows = readCachedQueueRows();
+  const restoredPricing = readCachedQueuePricingSettings();
   let queueBuilt = $state(false);
 
-  let strategyId = $state<WorkbenchStrategyId>("cheapest-minus-one");
-  let percentOffset = $state(-5);
-  let averageCount = $state(5);
-  let averageThreshold = $state(10);
-  let marginCost = $state(0);
-  let marginPercent = $state(20);
-  let medianOffset = $state(0);
+  let strategyId = $state(restoredPricing.strategyId);
+  let percentOffset = $state(restoredPricing.percentOffset);
+  let averageCount = $state(restoredPricing.averageCount);
+  let averageThreshold = $state(restoredPricing.averageThreshold);
+  let marginCost = $state(restoredPricing.marginCost);
+  let marginPercent = $state(restoredPricing.marginPercent);
+  let medianOffset = $state(restoredPricing.medianOffset);
   let medianLoads = $state(0);
   let salesLoads = $state(0);
+  let liveApplyPending = $state(false);
+  const liveApply = createDebouncedRunner(() => applyLive(), {
+    onPendingChange: (pending) => (liveApplyPending = pending),
+  });
+  const liveApplyGeneration = createApplyGeneration();
   // Per row the newest apply wins, so a slow median load never overwrites a later one.
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   const rowApplyTokens = new Map<string, number>();
@@ -185,26 +199,54 @@
   const salesLoadTokens = new SvelteMap<string, Promise<void>>();
   const rowsAwaitingSalesBatch = new SvelteSet<string>();
   let applyCounter = 0;
-  let dampMinBelow = $state(DEFAULT_DAMPING_RULE.minListingsBelow);
-  let dampMaxPercent = $state(DEFAULT_DAMPING_RULE.maxDropPercent);
-  let dampMaxPlat = $state(DEFAULT_DAMPING_RULE.maxDropPlat);
-  let outlierPercentInput = $state<number | null | undefined>(DEFAULT_DAMPING_RULE.outlierPercent);
-  let salesFloorPercentInput = $state<number | null | undefined>(DEFAULT_SALES_FLOOR_PERCENT);
+  let dampMinBelow = $state(restoredPricing.dampMinBelow);
+  let dampMaxPercent = $state(restoredPricing.dampMaxPercent);
+  let dampMaxPlat = $state(restoredPricing.dampMaxPlat);
+  let outlierPercentInput = $state(restoredPricing.outlierPercentInput);
+  let salesFloorPercentInput = $state(restoredPricing.salesFloorPercentInput);
 
   const salesFloorPercent = $derived(
     normalizeGuardPercent(salesFloorPercentInput, DEFAULT_SALES_FLOOR_PERCENT),
   );
-  const pricingPending = $derived(
-    repricingAfterSignIn ||
-      pricingLoadsPending(medianLoads, salesLoads) ||
-      rowsAwaitingSalesBatch.size > 0,
-  );
-
   const dampingRule = $derived({
     minListingsBelow: dampMinBelow,
     maxDropPercent: dampMaxPercent,
     maxDropPlat: dampMaxPlat,
     outlierPercent: normalizeGuardPercent(outlierPercentInput, DEFAULT_DAMPING_RULE.outlierPercent),
+  });
+
+  const liveConfig = $derived(strategyConfig());
+  // Books can arrive while a number input is temporarily empty.
+  const pricingInputsValid = $derived(
+    Object.entries(liveConfig).every(([key, value]) => key === "id" || Number.isFinite(value)) &&
+      [
+        dampMinBelow,
+        dampMaxPercent,
+        dampMaxPlat,
+        outlierPercentInput,
+        salesFloorPercentInput,
+      ].every(Number.isFinite),
+  );
+  const pricingPending = $derived(
+    repricingAfterSignIn ||
+      pricingLoadsPending({
+        medianLoads,
+        salesLoads,
+        awaitingSales: rowsAwaitingSalesBatch.size,
+        applyPending: liveApplyPending,
+        marketLoading: marketBusy,
+        inputsInvalid: !pricingInputsValid,
+      }),
+  );
+  const liveApplyKey = $derived(JSON.stringify([liveConfig, dampingRule, pricingInputsValid]));
+  let previousApplyKey: string | undefined;
+  $effect(() => {
+    const key = liveApplyKey;
+    // openQueue prices the initial selection once the rows are ready.
+    if (previousApplyKey !== undefined && previousApplyKey !== key) {
+      untrack(liveApply.schedule);
+    }
+    previousApplyKey = key;
   });
 
   const queueFilter = $derived({
@@ -216,6 +258,7 @@
   const visibleRows = $derived(filteredRows.slice(0, QUEUE_DISPLAY_CAP));
   const noPriceHidden = $derived(unpricedHiddenCount(rows, queueFilter));
   const selectedCount = $derived(rows.filter((row) => row.selected).length);
+  const remainingMarketCount = $derived(rowsNeedingMarketData(rows).length);
 
   const totals = $derived(planTotals(rows, salesFloorPercent, ordersReady));
   const heldCount = $derived(heldSelectedRows(rows, salesFloorPercent).length);
@@ -251,6 +294,23 @@
   // back until the queue exists, or a failed open would discard the cache.
   $effect(() => {
     if (queueBuilt) writeCachedQueueRows(rows);
+  });
+
+  $effect(() => {
+    writeCachedQueuePricingSettings({
+      strategyId,
+      percentOffset,
+      averageCount,
+      averageThreshold,
+      marginCost,
+      marginPercent,
+      medianOffset,
+      dampMinBelow,
+      dampMaxPercent,
+      dampMaxPlat,
+      outlierPercentInput,
+      salesFloorPercentInput,
+    });
   });
 
   function strategyConfig(): StrategyConfig {
@@ -325,7 +385,9 @@
     ).map((row) => attachMarketData(row, null, null, myOrders));
     rows = mergeQueueRows(restoredRows, built);
     queueBuilt = true;
-    void loadSalesMedians(rows.filter((row) => row.sellBook));
+    if (destroyed) return;
+    applyLive();
+    void loadMarketForSelected();
   }
 
   /** Recompute verdicts against the live safety settings, keeping edits. */
@@ -361,32 +423,40 @@
     try {
       const summary = await loadQueueMarketData(targets, {
         isCancelled: () => marketAbort,
+        isClosed: () => destroyed,
         fetchBook: fetchRowBook,
         onRow: (target, book) => {
+          if (destroyed) return;
           marketDone += 1;
           const current = rows.find((row) => row.rowId === target.rowId);
           if (!current) return;
           if (book?.sell) rowsAwaitingSalesBatch.add(target.rowId);
-          const config = strategyConfig();
+          const config = liveConfig;
           claimRows([target.rowId]);
           let next = attachMarketData(current, book?.sell ?? null, book?.buy ?? null, myOrders);
-          next = applyStrategy(
-            next,
-            config,
-            ownUserName,
-            dampingRule,
-            workbenchMedianLoader.peek(config.id, next),
-          );
+          if (pricingInputsValid) {
+            next = applyStrategy(
+              next,
+              config,
+              ownUserName,
+              dampingRule,
+              workbenchMedianLoader.peek(config.id, next),
+            );
+          }
           replaceRow(next);
           if (book?.sell) markQueueMarketFetched();
         },
       });
+      if (destroyed) return;
       marketFailedRowIds = summary.failedRowIds;
-      const config = strategyConfig();
+      const config = liveConfig;
       const ids = new Set(targets.map((target) => target.rowId));
       rowsAwaitingSalesBatch.clear();
-      if (isMedianStrategy(config.id) && !marketAbort) {
-        await applyConfigToRows(config, ids, () => marketAbort);
+      if (pricingInputsValid && isMedianStrategy(config.id) && !marketAbort) {
+        await applyConfigToRows(config, ids, {
+          isMarketCancelled: () => marketAbort,
+          isSuperseded: liveApplyGeneration.current(),
+        });
       } else {
         void loadSalesMedians(
           rowsMissingSalesReference(
@@ -408,6 +478,7 @@
   onDestroy(() => {
     marketAbort = true;
     destroyed = true;
+    liveApply.cancel();
   });
 
   function claimRows(rowIds: Iterable<string>): number {
@@ -429,9 +500,10 @@
     salesLoads += 1;
     try {
       await token;
-      if (destroyed) return;
+      const writeIds = salesMedianWriteIds(ids, salesLoadTokens, token, stopped());
+      if (!writeIds.size) return;
       rows = rows.map((row) =>
-        salesLoadTokens.get(row.rowId) === token
+        writeIds.has(row.rowId)
           ? {
               ...row,
               salesMedian48h: workbenchMedianLoader.peek("median-48h", row)?.median ?? null,
@@ -449,25 +521,34 @@
   async function applyConfigToRows(
     config: StrategyConfig,
     rowIds: ReadonlySet<string>,
-    isCancelled?: () => boolean,
+    {
+      isMarketCancelled,
+      isSuperseded,
+    }: {
+      isMarketCancelled?: () => boolean;
+      isSuperseded?: () => boolean;
+    },
   ): Promise<void> {
+    const isCancelled = () =>
+      destroyed || isMarketCancelled?.() === true || isSuperseded?.() === true;
     const token = claimRows(rowIds);
     const targets = rows.filter((row) => rowIds.has(row.rowId) && row.sellBook);
-    if (config.id !== "median-48h" || !isCancelled) {
+    if (config.id !== "median-48h" || !isMarketCancelled) {
       void loadSalesMedians(rowsMissingSalesReference(targets, salesLoading));
     }
     if (isMedianStrategy(config.id)) {
       medianLoads += 1;
       try {
         if (config.id === "median-48h") {
-          const pending = new Set(targets.map((row) => salesLoadTokens.get(row.rowId)));
-          await Promise.all([
-            ...pending,
-            loadSalesMedians(
-              targets.filter((row) => !salesLoadTokens.has(row.rowId)),
-              isCancelled,
-            ),
-          ]);
+          await loadSalesReferencesForApply(targets, {
+            getCurrentTargets: () =>
+              rows.filter(
+                (row) => rowIds.has(row.rowId) && rowApplyTokens.get(row.rowId) === token,
+              ),
+            loadTokens: salesLoadTokens,
+            load: (pendingTargets) => loadSalesMedians(pendingTargets, isCancelled),
+            isCancelled,
+          });
         } else {
           await workbenchMedianLoader.load(config.id, targets, isCancelled);
         }
@@ -475,7 +556,7 @@
         medianLoads -= 1;
       }
     }
-    if (destroyed || isCancelled?.()) return;
+    if (isCancelled() || !pricingInputsValid) return;
     rows = rows.map((row) =>
       rowIds.has(row.rowId) && rowApplyTokens.get(row.rowId) === token
         ? applyStrategy(
@@ -489,9 +570,11 @@
     );
   }
 
-  function applyStrategyToSelected(): void {
-    const selected = new Set(rows.filter((row) => row.selected).map((row) => row.rowId));
-    void applyConfigToRows(strategyConfig(), selected);
+  function applyLive(): void {
+    const isSuperseded = liveApplyGeneration.start();
+    if (!pricingInputsValid) return;
+    const ids = new Set(rows.filter((row) => row.sellBook).map((row) => row.rowId));
+    if (ids.size) void applyConfigToRows(liveConfig, ids, { isSuperseded });
   }
 
   function toggleSelect(row: QueueRow): void {
@@ -513,7 +596,7 @@
   }
 
   function changeManualPrice(row: QueueRow, price: number | null): void {
-    replaceRow({ ...row, manualPrice: price != null && price >= 1 ? Math.round(price) : null });
+    replaceRow(setRowManualPrice(row, price));
   }
 
   function confirmSalesFloor(row: QueueRow, checked: boolean): void {
@@ -660,7 +743,7 @@
     try {
       if (!(await refreshOrdersAfterRun()) || destroyed) return;
       const ids = new Set(rows.filter((row) => row.sellBook).map((row) => row.rowId));
-      if (ids.size > 0) await applyConfigToRows(strategyConfig(), ids);
+      if (ids.size > 0) await applyConfigToRows(strategyConfig(), ids, {});
     } finally {
       repricingAfterSignIn = false;
     }
@@ -1022,15 +1105,16 @@
       </div>
 
       <div class="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          class="btn-secondary"
-          disabled={marketBusy}
-          data-workbench-load-market
-          onclick={() => void loadMarketForSelected()}
-        >
-          {t(marketBusy ? "workbench.loadingMarket" : "workbench.loadMarket")}
-        </button>
+        {#if !marketBusy && remainingMarketCount > 0}
+          <button
+            type="button"
+            class="btn-secondary"
+            data-workbench-load-market
+            onclick={() => void loadMarketForSelected()}
+          >
+            {t("workbench.loadMarket", { count: remainingMarketCount })}
+          </button>
+        {/if}
         {#if marketTotal > 0}
           <span
             class="text-xs text-text-muted"
@@ -1109,15 +1193,6 @@
               />
             </label>
           {/if}
-          <button
-            type="button"
-            class="btn-secondary"
-            disabled={medianLoads > 0}
-            data-workbench-apply-strategy
-            onclick={applyStrategyToSelected}
-          >
-            {t("workbench.applyStrategy")}
-          </button>
         </fieldset>
 
         <fieldset
@@ -1161,6 +1236,11 @@
             />
           </label>
         </fieldset>
+        {#if !pricingInputsValid}
+          <p class="text-xs text-text-secondary md:col-span-2" data-workbench-pricing-invalid>
+            {t("workbench.section.pricingInputsInvalid")}
+          </p>
+        {/if}
       </div>
 
       {#if rows.length === 0}
