@@ -4,7 +4,9 @@
   import ThemedPanel from "../ThemedPanel.svelte";
   import ThemedInput from "../ThemedInput.svelte";
   import type { ArbiRunRecord } from "../../types/ipc.js";
+  import { onDestroy } from "svelte";
   import { updateArbiVitus } from "../../stores/arbiRuns.js";
+  import { createPendingVitusSave } from "../../lib/arbi/pendingVitusSave.js";
   import { normCdf, scenarioTable } from "../../../config/shared/arbiMath.js";
   import type { ArbiVitusScenarioKey } from "../../../config/shared/arbiMath.js";
   import type { MessageKey } from "../../lib/i18n.js";
@@ -13,16 +15,30 @@
 
   let vitusInput: string = run.vitusActual !== null ? String(run.vitusActual) : "";
   let editedRunId = run.id;
-  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  let seededVitus = run.vitusActual;
+  const pendingSave = createPendingVitusSave((id, value) => {
+    if (id === editedRunId) seededVitus = value;
+    void updateArbiVitus(id, value);
+  });
+  // Leaving the panel inside the debounce window would drop the edit.
+  onDestroy(pendingSave.flush);
 
-  // Re-seed the input when a different run is shown.
+  // Re-seed the input when a different run is shown, or when the run's Vitus changes
+  // underneath it (a measured value landing) while the player is not typing.
   $: reseedFor(run.id, run.vitusActual);
 
   function reseedFor(id: string, vitusActual: number | null): void {
-    if (id === editedRunId) return;
+    if (id === editedRunId) {
+      if (vitusActual === seededVitus || pendingSave.isPending()) return;
+    } else {
+      pendingSave.flush();
+    }
     editedRunId = id;
+    seededVitus = vitusActual;
     vitusInput = vitusActual !== null ? String(vitusActual) : "";
   }
+
+  $: measured = run.vitusSource === "measured";
 
   $: stats = run.stats;
   $: rows = stats
@@ -71,11 +87,7 @@
   })();
 
   function onVitusInput(): void {
-    if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      saveTimer = null;
-      void updateArbiVitus(run.id, actualVitus);
-    }, 600);
+    pendingSave.schedule(run.id, actualVitus);
   }
 
   // Rows carry the scenario id, so the full arbi.vitus.scenario.<id> key is spelled out here.
@@ -92,9 +104,11 @@
 
 <ThemedPanel className="flex flex-col p-5">
   <h3 class="m-0 text-sm font-semibold uppercase tracking-wide text-text-secondary">
-    {$t("arbi.vitus.title")}
+    {stats ? $t("arbi.vitus.title") : $t("arbi.vitus.clientTitle")}
   </h3>
-  <p class="mb-3 mt-1 text-xs text-text-muted">{$t("arbi.vitus.desc")}</p>
+  <p class="mb-3 mt-1 text-xs text-text-muted">
+    {stats ? $t("arbi.vitus.desc") : $t("arbi.vitus.clientDesc")}
+  </p>
 
   <div
     class="mb-3 flex items-center gap-3 rounded-[var(--radius-md)] border border-border bg-bg-raised px-3 py-2"
@@ -112,27 +126,36 @@
     />
     {#if luck}
       <span class="text-sm font-bold" style="color:{luck.color}">{luck.text}</span>
-    {:else}
+    {:else if stats && !measured}
       <span class="text-xs text-text-muted">{$t("arbi.vitus.enterAmount")}</span>
     {/if}
   </div>
+  {#if measured}
+    <p class="-mt-1 mb-3 text-xs text-text-muted" data-testid="arbi-vitus-measured">
+      {$t("arbi.vitus.measured")}
+    </p>
+  {/if}
 
-  <table class="w-full border-collapse text-sm">
-    <thead>
-      <tr class="border-b border-border text-left text-xs uppercase tracking-wide text-text-muted">
-        <th class="px-2 py-1.5 font-semibold">{$t("common.chance")}</th>
-        <th class="px-2 py-1.5 font-semibold">{$t("arbi.vitus.total")}</th>
-        <th class="px-2 py-1.5 font-semibold">{$t("arbi.vitus.luckLevel")}</th>
-      </tr>
-    </thead>
-    <tbody>
-      {#each rows as row (row.key)}
-        <tr class="border-b border-border/40">
-          <td class="px-2 py-1.5 text-text-secondary">{row.prob}</td>
-          <td class="px-2 py-1.5 font-bold text-text-primary">{row.total.toLocaleString()}</td>
-          <td class="px-2 py-1.5 text-text-secondary">{$t(SCENARIO_KEYS[row.key])}</td>
+  {#if stats}
+    <table class="w-full border-collapse text-sm">
+      <thead>
+        <tr
+          class="border-b border-border text-left text-xs uppercase tracking-wide text-text-muted"
+        >
+          <th class="px-2 py-1.5 font-semibold">{$t("common.chance")}</th>
+          <th class="px-2 py-1.5 font-semibold">{$t("arbi.vitus.total")}</th>
+          <th class="px-2 py-1.5 font-semibold">{$t("arbi.vitus.luckLevel")}</th>
         </tr>
-      {/each}
-    </tbody>
-  </table>
+      </thead>
+      <tbody>
+        {#each rows as row (row.key)}
+          <tr class="border-b border-border/40">
+            <td class="px-2 py-1.5 text-text-secondary">{row.prob}</td>
+            <td class="px-2 py-1.5 font-bold text-text-primary">{row.total.toLocaleString()}</td>
+            <td class="px-2 py-1.5 text-text-secondary">{$t(SCENARIO_KEYS[row.key])}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  {/if}
 </ThemedPanel>

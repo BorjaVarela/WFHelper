@@ -53,28 +53,40 @@
   import EditLayoutBar from "../components/layout/EditLayoutBar.svelte";
   import LayoutGrid from "../components/layout/LayoutGrid.svelte";
   import RelicCompactCard from "../components/relics/RelicCompactCard.svelte";
+  import RelicRewardLegend from "../components/relics/RelicRewardLegend.svelte";
   import SearchBox from "../components/SearchBox.svelte";
   import SortControl from "../components/SortControl.svelte";
+  import { worldData } from "../stores/world.js";
+  import { mountWorldPolling } from "../lib/world/useWorldView.js";
+  import {
+    buildRelicNeeds,
+    effectiveRelicSortMode,
+    relicNeedMetrics,
+    varziaRelicKeysFromWorldState,
+  } from "../lib/relic/relicNeed.js";
   import { defaultSortDirection } from "../lib/filters.js";
-  import { foundryBuildProducts } from "../lib/inventory/foundryResources.js";
-  import { buildMasteryLookup } from "../lib/masteryLookup.js";
   import {
     isRewardNeeded,
     rewardMark as rewardMarkIn,
     type RewardMark,
     type RewardNeedContext,
   } from "../lib/relic/rewardNeed.js";
+  import {
+    buildRewardGameRefsBySlug,
+    buildRewardNeedContext,
+    normalizeRewardSlug,
+    rewardLookupNameKeys,
+  } from "../lib/relic/rewardNeedContext.js";
   import { inventorySafetyContext } from "../stores/inventorySafety.js";
-  import { stripQuantityPrefix } from "../../config/shared/quantityPrefix.js";
   import {
     RELIC_OWNED_ABOVE_STEPS,
     relicOwnedCountForMode,
     relicQualityForMode,
     selectRelicPlannerRows,
+    type RelicOverlayFilterPush,
     type RelicPlannerFilters,
   } from "../../config/shared/relicPlannerView.js";
   import { sortRelicRewards } from "../../config/shared/relicRewardOrder.js";
-  import type { ParsedItem } from "../types/inventory.js";
   import type { RelicGroup, RelicQuality, RelicReward } from "../types/relics.js";
   import type {
     RelicOwnershipMode,
@@ -102,6 +114,7 @@
     ["ducat", "common.ducats"],
     ["ducatonator", "relics.sort.ducatsPerPlat"],
     ["owned", "common.owned"],
+    ["need", "relics.sort.needChance"],
   ];
   $: SORT_OPTIONS = SORT_OPTION_KEYS.map(
     ([key, i18nKey]) => [key, $tr(i18nKey)] as [RelicSortMode, string],
@@ -166,31 +179,6 @@
   const RELIC_QUALITY_COLUMNS = QUALITY_MODES;
   const RELIC_PREVIEW_REWARD_LIMIT = 6;
 
-  function normalizeOwnedRewardName(value: string): string {
-    const keys = rewardLookupNameKeys(value);
-    return keys[keys.length - 1] ?? "";
-  }
-
-  // Relic rewards carry the count in the name ("2X Forma Blueprint", "1200X Kuva").
-  function normalizeRewardLookupName(value: string): string {
-    const normalized = stripQuantityPrefix(value)
-      .toLowerCase()
-      .replace(/[’']/g, "")
-      .replace(/[^a-z0-9]+/g, " ")
-      .trim();
-
-    if (normalized === "riven silver") return "riven sliver";
-    return normalized;
-  }
-
-  function rewardLookupNameKeys(value: string): string[] {
-    const nameKey = normalizeRewardLookupName(value);
-    if (!nameKey) return [];
-
-    const withoutBlueprint = nameKey.replace(/ blueprint$/i, "");
-    return withoutBlueprint !== nameKey ? [nameKey, withoutBlueprint] : [nameKey];
-  }
-
   function addRewardIconName(
     iconsByName: Record<string, string>,
     name: unknown,
@@ -214,7 +202,13 @@
     hasInventory: boolean,
   ): RelicPlannerFilters {
     const { tierFilter: _tierFilter, ownershipMode: _ownershipMode, ...filters } = viewState;
-    return hasInventory ? filters : { ...filters, ownedAbove: 0 };
+    return hasInventory
+      ? filters
+      : {
+          ...filters,
+          ownedAbove: 0,
+          sortMode: effectiveRelicSortMode(filters.sortMode, hasInventory),
+        };
   }
 
   function groupHasNeededReward(group: RelicGroup, context: RewardNeedContext): boolean {
@@ -230,11 +224,22 @@
       .map((group) => group.key);
   }
 
+  function relicNeedsForOverlay(): RelicOverlayFilterPush["relicNeeds"] {
+    if (!needsByGroup) return null;
+    const needs: NonNullable<RelicOverlayFilterPush["relicNeeds"]> = {};
+    for (const [key, { level, keys }] of needsByGroup) {
+      if (level) needs[key] = { level, rewards: [...keys] };
+    }
+    return needs;
+  }
+
   function pushFiltersToOverlay(): void {
     send("overlay:push-relic-filters", {
       ...plannerFiltersOf($relicViewState, Boolean($inventoryData)),
       tierFilter: $relicViewState.tierFilter === "all" ? null : $relicViewState.tierFilter,
       neededRewardKeys: neededRewardKeysForOverlay(),
+      relicNeeds: relicNeedsForOverlay(),
+      relicNeedsVarziaUnknown: !varziaStockKnown,
       pinnedQualities: { ...ownedModeSelectedQualityByGroup },
     });
   }
@@ -297,8 +302,6 @@
   let loading = false;
   let errorKey: MessageKey | null = null;
   let ownedModeSelectedQualityByGroup: Record<string, RelicQuality> = {};
-  let ownedRewardInternalNames: Record<string, true> = {};
-  let ownedRewardNames: Record<string, true> = {};
   let rewardGameRefBySlug: Record<string, string> = {};
   let rewardIconBySlug: Record<string, string> = {};
   let rewardIconByName: Record<string, string> = {};
@@ -306,6 +309,8 @@
   const warmupController = createRelicWarmupController(() => {
     relicEvRevision.update((value) => value + 1);
   });
+
+  onMount(mountWorldPolling);
 
   onMount(async () => {
     if (!$relicDb) {
@@ -334,7 +339,7 @@
     configureRelicRuntimeCacheFingerprint($relicDb);
   }
 
-  function computeFilteredRelicGroups(
+  function computeFilteredRelicRows(
     db: typeof $relicDb,
     hasInventory: boolean,
     ownedCounts: typeof $relicOwnedCounts,
@@ -343,7 +348,9 @@
     _priceRevision: number,
     needContext: RewardNeedContext,
     qualityLabels: Record<RelicQuality, string>,
-  ): RelicGroup[] {
+    needs: ReturnType<typeof buildRelicNeeds> | null,
+    pinned: Record<string, RelicQuality>,
+  ) {
     if (!db) return [];
 
     let relicGroups = Object.values(db.groups);
@@ -361,7 +368,9 @@
 
     const filters = plannerFiltersOf(viewState, hasInventory);
     const rows = relicGroups.map((group) => {
-      const ev = selectedEvDataForMode(group, viewState.qualityMode);
+      const selectedOwned = selectedOwnedQuality(group, pinned[group.key]);
+      const quality = viewState.qualityMode === "owned" ? selectedOwned : viewState.qualityMode;
+      const ev = selectedEvData(group, quality);
       return {
         group,
         name: group.name,
@@ -372,6 +381,9 @@
         plat: ev.plat,
         ducat: ev.ducat,
         ratio: ev.ratio,
+        selectedOwned,
+        selected: ev,
+        ...relicNeedMetrics(group, quality, needs?.get(group.key), viewState.squadSize),
       };
     });
 
@@ -381,34 +393,53 @@
           qualityLabels,
           ownedCounts: hasInventory ? (ownedCounts[row.group.key] ?? null) : undefined,
         }),
-      hasNeededReward: (row) => groupHasNeededReward(row.group, needContext),
-    }).map((row) => row.group);
+      hasNeededReward: (row) =>
+        needs
+          ? needs.get(row.group.key)?.level != null
+          : groupHasNeededReward(row.group, needContext),
+    });
   }
 
-  $: needContext = {
+  $: rewardGameRefBySlug = buildRewardGameRefsBySlug($wfmItems);
+  $: needContext = buildRewardNeedContext({
     safety: $inventorySafetyContext,
-    building: foundryBuildProducts($foundryData),
-    mastery: buildMasteryLookup($masteryData).byUniqueName,
-    uniqueNameOf: (reward: RelicReward) => rewardUniqueName(reward, rewardGameRefBySlug),
-    ownedByName: (reward: RelicReward) =>
-      isOwnedRewardIn(reward, rewardGameRefBySlug, ownedRewardInternalNames, ownedRewardNames),
-  } satisfies RewardNeedContext;
+    foundry: $foundryData,
+    masteryData: $masteryData,
+    parsedItems: $parsedItems,
+    gameRefBySlug: rewardGameRefBySlug,
+  });
+
+  $: hasInventory = Boolean($inventoryData);
+  $: effectiveSort = effectiveRelicSortMode($relicViewState.sortMode, hasInventory);
+  $: unavailableReason = hasInventory ? undefined : $tr("relics.sort.needChanceUnavailable");
+  $: varziaKeys = $relicDb ? varziaRelicKeysFromWorldState($relicDb, $worldData) : null;
+  $: varziaStockKnown = varziaKeys !== null;
+  $: needsByGroup =
+    effectiveSort === "need" && $relicDb
+      ? buildRelicNeeds(
+          Object.values($relicDb.groups),
+          (reward) => isRewardNeeded(reward, needContext),
+          varziaKeys ?? new Set(),
+        )
+      : null;
 
   // $relicEvRevision / $priceCacheRevision are listed as args (and ignored by the function) only so Svelte re-runs this.
-  $: groups = computeFilteredRelicGroups(
+  $: rows = computeFilteredRelicRows(
     $relicDb,
-    Boolean($inventoryData),
+    hasInventory,
     $relicOwnedCounts,
     $relicViewState,
     $relicEvRevision,
     $priceCacheRevision,
     needContext,
     QUALITY_LABELS,
+    needsByGroup,
+    ownedModeSelectedQualityByGroup,
   );
 
   $: warmupController.updateContext({
     db: $relicDb,
-    visibleGroups: groups,
+    visibleGroups: rows.map((row) => row.group),
     ownedCounts: $relicOwnedCounts,
   });
 
@@ -456,15 +487,7 @@
     };
   }
 
-  function selectedEvDataForMode(
-    group: RelicGroup,
-    mode: RelicQualityModeView,
-    selectedOwned: RelicQuality | null = selectedOwnedQuality(
-      group,
-      ownedModeSelectedQualityByGroup[group.key],
-    ),
-  ): RowEvData {
-    const quality = mode === "owned" ? selectedOwned : mode;
+  function selectedEvData(group: RelicGroup, quality: RelicQuality | null): RowEvData {
     if (!quality) {
       return {
         plat: null,
@@ -498,37 +521,6 @@
     return [];
   }
 
-  function rewardSlug(reward: RelicReward): string {
-    return typeof reward.urlName === "string" && reward.urlName.trim().length > 0
-      ? reward.urlName.trim().toLowerCase()
-      : "";
-  }
-
-  function rewardUniqueName(
-    reward: RelicReward,
-    gameRefBySlug: Record<string, string>,
-  ): string | null {
-    if (typeof reward.uniqueName === "string" && reward.uniqueName.trim().length > 0) {
-      return reward.uniqueName.trim();
-    }
-    const slug = rewardSlug(reward);
-    return (slug ? gameRefBySlug[slug] : "") || null;
-  }
-
-  function isOwnedRewardIn(
-    reward: RelicReward,
-    gameRefBySlug: Record<string, string>,
-    internalNames: Record<string, true>,
-    names: Record<string, true>,
-  ): boolean {
-    const slug = rewardSlug(reward);
-    const gameRef = slug ? gameRefBySlug[slug] : "";
-    if (gameRef && internalNames[gameRef]) {
-      return true;
-    }
-    return Boolean(names[normalizeOwnedRewardName(reward.name)]);
-  }
-
   function makeRewardMark(context: RewardNeedContext): (reward: RelicReward) => RewardMark {
     return (reward) => rewardMarkIn(reward, context);
   }
@@ -537,7 +529,7 @@
   $: rewardMark = makeRewardMark(needContext);
 
   function rewardIconSrc(reward: RelicReward): string | null {
-    const slug = rewardSlug(reward);
+    const slug = normalizeRewardSlug(reward.urlName);
 
     if (slug) {
       const gameRef = rewardGameRefBySlug[slug];
@@ -576,25 +568,6 @@
   $: rewardTooltip = makeRewardTooltip($tr);
 
   $: {
-    const nextInternalNames: Record<string, true> = {};
-    const nextNames: Record<string, true> = {};
-    for (const item of ($parsedItems || []) as ParsedItem[]) {
-      if ((item.amount ?? 1) <= 0) continue;
-
-      if (typeof item.internalName === "string" && item.internalName.trim().length > 0) {
-        nextInternalNames[item.internalName] = true;
-      }
-
-      if (typeof item.name === "string" && item.name.trim().length > 0) {
-        nextNames[normalizeOwnedRewardName(item.name)] = true;
-      }
-    }
-    ownedRewardInternalNames = nextInternalNames;
-    ownedRewardNames = nextNames;
-  }
-
-  $: {
-    const nextGameRefBySlug: Record<string, string> = {};
     const nextBySlug: Record<string, string> = {};
     const nextByName: Record<string, string> = {};
 
@@ -604,20 +577,12 @@
 
     for (const entry of Object.values($wfmItems || {})) {
       if (!entry || typeof entry !== "object") continue;
-      const slug = typeof entry.url_name === "string" ? entry.url_name.trim().toLowerCase() : "";
-      const gameRef =
-        typeof entry.gameRef === "string" && entry.gameRef.trim().length > 0
-          ? entry.gameRef.trim()
-          : "";
+      const slug = normalizeRewardSlug(entry.url_name);
       const icon =
         typeof entry.icon === "string" && entry.icon.trim().length > 0 ? entry.icon : null;
       const thumb =
         typeof entry.thumb === "string" && entry.thumb.trim().length > 0 ? entry.thumb : null;
       const src = icon || thumb;
-
-      if (slug && gameRef && !nextGameRefBySlug[slug]) {
-        nextGameRefBySlug[slug] = gameRef;
-      }
 
       if (src && slug && !nextBySlug[slug]) {
         nextBySlug[slug] = src;
@@ -625,7 +590,6 @@
 
       addRewardIconName(nextByName, entry.item_name, src);
     }
-    rewardGameRefBySlug = nextGameRefBySlug;
     rewardIconBySlug = nextBySlug;
     rewardIconByName = nextByName;
   }
@@ -634,7 +598,7 @@
 <section class="view active">
   <div class="mb-2 flex items-center justify-between gap-3">
     <h2 class="m-0 font-display text-3xl font-semibold tracking-[0.03em] text-text-primary">
-      {$tr("relics.title", { count: groups.length })}
+      {$tr("relics.title", { count: rows.length })}
     </h2>
     <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
       <button
@@ -774,11 +738,18 @@
 
             <div class="shrink-0">
               <SortControl
-                value={$relicViewState.sortMode}
+                value={effectiveSort}
                 options={SORT_OPTIONS}
                 direction={$relicViewState.sortDirection}
                 onSelect={setRelicSortMode}
                 onToggleDirection={toggleRelicSortDirection}
+                {...unavailableReason === undefined
+                  ? {}
+                  : {
+                      disabledOptions: ["need"],
+                      optionTitles: { need: unavailableReason },
+                      title: unavailableReason,
+                    }}
               />
             </div>
           </div>
@@ -789,27 +760,26 @@
         <div class="empty-state"><p>{$tr("relics.loading")}</p></div>
       {:else if errorKey}
         <div class="empty-state"><p>{$tr(errorKey)}</p></div>
-      {:else if groups.length === 0}
+      {:else if rows.length === 0}
         <div class="empty-state"><p>{$tr("relics.empty")}</p></div>
       {:else}
+        <!-- Top of the relic list, not the collapsible filters, so collapsing them never hides the key. -->
+        {#if $inventoryData}
+          <RelicRewardLegend />
+        {/if}
         <div
           class="grid gap-[var(--relic-grid-gap)] grid-cols-[repeat(auto-fill,minmax(min(100%,18.5rem),1fr))]"
         >
-          {#each groups as group (group.key)}
-            {@const selectedOwned = selectedOwnedQuality(
-              group,
-              ownedModeSelectedQualityByGroup[group.key],
-            )}
-            {@const selected = selectedEvDataForMode(
-              group,
-              $relicViewState.qualityMode,
-              selectedOwned,
-            )}
+          {#each rows as { group, selectedOwned, selected, needLevel, needChance: chance } (group.key)}
             {@const rewardIcons = previewRewards(group)}
             <RelicCompactCard
               {group}
               qualityMode={$relicViewState.qualityMode}
               plain={$themeSettings.effects.relicCardStyle === "plain"}
+              {needLevel}
+              {chance}
+              squadSize={$relicViewState.squadSize}
+              {varziaStockKnown}
               {selectedOwned}
               {selected}
               {rewardIcons}

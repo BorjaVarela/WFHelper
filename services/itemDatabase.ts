@@ -8,6 +8,7 @@ import { fallbackNameFromUniqueName, sanitizeDisplayName } from "../config/share
 import { wfcdDropOrderKey } from "../config/shared/dropOrder";
 import { normalizeErrorMessage } from "../config/shared/errors";
 import { normalizeDucats } from "../config/shared/numeric";
+import { WFCD_ITEM_CATEGORIES } from "../config/shared/wfcdCategories";
 import { normalizeWfmSlug } from "../config/shared/wfm";
 import type { MarketAcquisition } from "../config/shared/marketAcquisition";
 import { WIKI_ITEM_ART } from "../config/shared/wikiItemArt";
@@ -16,6 +17,7 @@ import { readPepDict, readPepExport, readWfcdItems, type WfcdItem } from "./bund
 import { isRelicVaulted } from "./relicVaulting";
 import { getGameLocale, isLocalizingNames, localizeName } from "./gameLocale";
 import { composeKeylessPrimeName } from "./primeNameFallback";
+import { borrowedIconUrl, readBoosterIconSources, UNLISTED_ITEMS } from "./itemIconFallbacks";
 import * as publicExportSource from "./publicExportSource";
 import { correctedDropRarity } from "./relicRarity";
 import { withScope } from "./logger";
@@ -381,26 +383,7 @@ function loadPublicExportPlus(): number {
 
 function loadWfcdItems(): number {
   try {
-    const CATEGORIES = [
-      "Warframes",
-      "Primary",
-      "Secondary",
-      "Melee",
-      "Sentinels",
-      "Pets",
-      "Archwing",
-      "Arch-Gun",
-      "Arch-Melee",
-      "Mods",
-      "Resources",
-      "Misc",
-      "Relics",
-      "Fish",
-      "Gear",
-      "Arcanes",
-    ];
-
-    const items = readWfcdItems(CATEGORIES);
+    const items = readWfcdItems(WFCD_ITEM_CATEGORIES);
     // Fix upstream relic rarity labels before any entry copies these arrays
     // (item entries, component entries, and the merge path all reuse them).
     for (const item of items) {
@@ -661,9 +644,32 @@ function loadWfcdItems(): number {
   }
 }
 
+function addUnlistedItems(): void {
+  for (const row of UNLISTED_ITEMS) {
+    const { uniqueName, name, category } = row;
+    if (itemsByUniqueName[uniqueName]) continue;
+    itemsByUniqueName[uniqueName] = {
+      name,
+      category,
+      ...("type" in row ? { type: row.type } : {}),
+      imageUrl: wikiCardArtUrl(uniqueName, category, name),
+      isPrime: false,
+      masteryReq: 0,
+      masterable: false,
+      vaulted: false,
+      description: "",
+      productCategory: null,
+      ducats: null,
+      _source: "unlisted",
+    };
+  }
+}
+
 function resolveAllImages(): void {
   let preResolved = 0;
   let browseWfSourced = 0;
+  let borrowed = 0;
+  const pending: string[] = [];
   let noImage = 0;
   const noImageCategories = new Map<string, number>();
   const noImageSamples: string[] = [];
@@ -687,6 +693,25 @@ function resolveAllImages(): void {
       continue;
     }
 
+    pending.push(uniqueName);
+  }
+
+  const boosterSources = readBoosterIconSources();
+  for (const uniqueName of pending) {
+    const item = itemsByUniqueName[uniqueName];
+    if (boosterSources[uniqueName]) {
+      item.imageUrl = toIconMirrorUrl(boosterSources[uniqueName]);
+      browseWfSourced++;
+      continue;
+    }
+
+    const imageUrl = borrowedIconUrl(uniqueName, itemsByUniqueName);
+    if (imageUrl) {
+      item.imageUrl = imageUrl;
+      borrowed++;
+      continue;
+    }
+
     noImage++;
     const category = item.category || "Unknown";
     noImageCategories.set(category, (noImageCategories.get(category) || 0) + 1);
@@ -707,7 +732,7 @@ function resolveAllImages(): void {
 
   const mirrorEnabled = process.env.WFHELPER_ICON_MIRROR_DISABLED !== "1";
   log.info(
-    `[ItemDB] Images: mirror=${ICON_MIRROR_BASE_URL} (${mirrorEnabled ? "enabled" : "disabled"}), ${preResolved} mirrored from resolved sources, ${browseWfSourced} mirrored from browse.wf source paths, ${noImage} unresolved`,
+    `[ItemDB] Images: mirror=${ICON_MIRROR_BASE_URL} (${mirrorEnabled ? "enabled" : "disabled"}), ${preResolved} mirrored from resolved sources, ${browseWfSourced} mirrored from browse.wf source paths, ${borrowed} borrowed, ${noImage} unresolved`,
   );
   if (noImage > 0) {
     const categorySummary = [...noImageCategories.entries()]
@@ -921,6 +946,7 @@ export function buildDatabase(): void {
   linkBlueprintsToResults();
   inheritBlueprintDisplayFromResults();
   applyAcquisitionSources();
+  addUnlistedItems();
   resolveAllImages();
 
   log.info(`[ItemDB] Total: ${Object.keys(itemsByUniqueName).length} items`);

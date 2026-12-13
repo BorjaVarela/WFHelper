@@ -5,7 +5,7 @@ import { withScope } from "./logger";
 import { createRunTracker } from "./runTracker";
 import { createArbiParser } from "./arbiRunParser";
 import type { ArbiParsedRun } from "./arbiRunParser";
-import type { ArbiRunEndReason, ArbiRunRecord } from "../config/shared/arbiTypes";
+import type { ArbiRunEndReason, ArbiRunRecord, ArbiSkippedRun } from "../config/shared/arbiTypes";
 import { ARBI_SPAWN_DATA_VERSION } from "../config/shared/arbiTypes";
 import { normalizeErrorMessage } from "../config/shared/errors";
 
@@ -17,6 +17,29 @@ const MIN_SAVED_ROTATIONS = 2;
  * next start rather than holding a large index's startup. */
 const MAX_CADENCE_BACKFILL = 200;
 
+/** Vitus a run earned, read from somewhere other than the player; null when unknown. */
+type MeasuredVitusLookup = (run: ArbiRunRecord) => number | null;
+let _measuredVitus: MeasuredVitusLookup = () => null;
+
+/** Fills `vitusActual` on a record that has none yet and was not set by the player.
+ * True when it changed. */
+function _fillMeasuredVitus(record: ArbiRunRecord): boolean {
+  if (record.vitusActual !== null || record.vitusSource === "player") return false;
+  const vitus = _measuredVitus(record);
+  if (vitus === null) return false;
+  record.vitusActual = vitus;
+  record.vitusSource = "measured";
+  return true;
+}
+
+/** True when the player decided this record's Vitus, a typed number or a cleared one. */
+function _isPlayerVitus(record: ArbiRunRecord): boolean {
+  return (
+    record.vitusSource === "player" ||
+    (record.vitusActual !== null && record.vitusSource !== "measured")
+  );
+}
+
 const tracker = createRunTracker<ArbiParsedRun, ArbiRunEndReason, ArbiRunRecord>({
   log,
   label: "[Arbi]",
@@ -24,7 +47,6 @@ const tracker = createRunTracker<ArbiParsedRun, ArbiRunEndReason, ArbiRunRecord>
   logsDir: "arbi-logs",
   createParser: createArbiParser,
   skipReason(parsed) {
-    if (!parsed.hostTelemetry) return "client-side run, no AI data in the log";
     if (parsed.rotations < MIN_SAVED_ROTATIONS) return `${parsed.rotations} rotation(s)`;
     return null;
   },
@@ -32,7 +54,7 @@ const tracker = createRunTracker<ArbiParsedRun, ArbiRunEndReason, ArbiRunRecord>
   buildRecord(run, parsed, endReason, logSizeBytes) {
     const endSec = parsed.runEndSec ?? parsed.lastActivitySec;
     const gameElapsedMs = Math.max(0, (endSec - parsed.runStartSec) * 1000);
-    return {
+    const record: ArbiRunRecord = {
       id: run.id,
       startedAt: run.startedAt,
       endedAt: run.startedAt + gameElapsedMs,
@@ -52,7 +74,11 @@ const tracker = createRunTracker<ArbiParsedRun, ArbiRunEndReason, ArbiRunRecord>
       source: "live",
       stats: parsed.stats,
       players: parsed.players,
+      // Only the host's log has the enemy-spawn lines; the record says so instead of zeros standing in.
+      ...(parsed.hostTelemetry ? {} : { clientSide: true }),
     };
+    _fillMeasuredVitus(record);
+    return record;
   },
   describe: (record) =>
     `${record.node} (${record.missionType}), ` +
@@ -61,8 +87,12 @@ const tracker = createRunTracker<ArbiParsedRun, ArbiRunEndReason, ArbiRunRecord>
   // Full stats beat none.
   richness: (record) => (record.stats !== null ? 1 : 0),
   adoptAnnotations(winner, loser) {
-    if (winner.vitusActual === null && loser.vitusActual !== null) {
+    if (_isPlayerVitus(winner)) return;
+    // A measured or empty figure on the winner yields to what the player entered.
+    if (_isPlayerVitus(loser) || (winner.vitusActual === null && loser.vitusActual !== null)) {
       winner.vitusActual = loser.vitusActual;
+      if (loser.vitusSource) winner.vitusSource = loser.vitusSource;
+      else delete winner.vitusSource;
     }
   },
 });
@@ -71,7 +101,34 @@ export const processArbiLine = tracker.processLine;
 export const setArbiTrackingEnabled = tracker.setTrackingEnabled;
 export const notifyEeLogReset = tracker.notifyEeLogReset;
 export const shutdownArbiTracker = tracker.shutdown;
-export const setArbiCallbacks = tracker.setCallbacks;
+
+interface ArbiCallbacks {
+  onRunSaved: ((run: ArbiRunRecord) => void) | null;
+  /** A live capture was dropped; says why in terms the player can act on. */
+  onRunSkipped: ((info: ArbiSkippedRun) => void) | null;
+}
+
+export function setArbiCallbacks(cbs: Partial<ArbiCallbacks>): void {
+  const forwarded: Parameters<typeof tracker.setCallbacks>[0] = {};
+  if ("onRunSaved" in cbs) forwarded.onRunSaved = cbs.onRunSaved;
+  if ("onRunSkipped" in cbs) {
+    const notify = cbs.onRunSkipped;
+    forwarded.onRunSkipped = notify
+      ? (parsed) => {
+          // A capture that never got past the loading screen has nothing to explain.
+          if (parsed.missionTypeRaw === null) return;
+          notify({
+            node: parsed.node,
+            missionType: parsed.missionType,
+            rotations: parsed.rotations,
+            minRotations: MIN_SAVED_ROTATIONS,
+          });
+        }
+      : null;
+  }
+  tracker.setCallbacks(forwarded);
+}
+
 export const getRuns = tracker.getRuns;
 export const awaitPendingArbiSaves = tracker.awaitPendingSaves;
 export const getDiskUsageBytes = tracker.getDiskUsageBytes;
@@ -82,10 +139,26 @@ export const deleteRun = tracker.deleteRun;
 export const addImportedRunFromFile = tracker.addImportedRunFromFile;
 export const getRunLogPath = tracker.getRunLogPath;
 
+/** The player's own figure, or none; it replaces a measured one and is never overwritten by one. */
 export function setRunVitus(id: string, vitus: number | null): ArbiRunRecord | null {
   return tracker.updateRun(id, (run) => {
     run.vitusActual = vitus;
+    run.vitusSource = "player";
   });
+}
+
+export function setMeasuredVitusLookup(lookup: MeasuredVitusLookup | null): void {
+  _measuredVitus = lookup ?? (() => null);
+}
+
+/** Fills every run still missing Vitus that the lookup can now answer; returns those runs. */
+export function applyMeasuredVitus(): ArbiRunRecord[] {
+  const filled = tracker.getRuns().filter(_fillMeasuredVitus);
+  if (filled.length > 0) {
+    tracker.saveIndex();
+    log.info(`[Arbi] Measured Vitus filled in for ${filled.length} run(s)`);
+  }
+  return filled;
 }
 
 const _gunzip = promisify(zlib.gunzip);
@@ -192,6 +265,7 @@ export function initArbiTracker(): void {
 /** Test hook: reset module state. */
 export function __resetArbiTrackerForTest(): void {
   tracker.resetForTest();
+  _measuredVitus = () => null;
   _backfillPromise = Promise.resolve();
 }
 

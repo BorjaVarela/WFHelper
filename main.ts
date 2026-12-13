@@ -74,6 +74,7 @@ const SAFE_MODE_LAUNCH =
   process.argv.includes("--safe-mode") || process.env.WFHELPER_SAFE_MODE === "1";
 
 import * as itemDb from "./services/itemDatabase";
+import { createCoalescedTask } from "./services/coalescedTask";
 import * as publicExportSource from "./services/publicExportSource";
 import { setLiveNodeNames } from "./services/regionNames";
 import * as dropData from "./services/dropData";
@@ -82,6 +83,7 @@ import * as wfmSession from "./services/wfmSession";
 import * as wfmPresence from "./services/wfmPresence";
 import * as relicService from "./services/relicService";
 import * as relicDataUpdate from "./services/relicDataUpdate";
+import * as wfcdFeedUpdate from "./services/wfcdFeedUpdate";
 import * as eeLogMonitor from "./services/eeLogMonitor";
 import * as rewardScanner from "./services/rewardScanner";
 import * as rewardOcrOnnx from "./services/rewardOcrOnnx";
@@ -133,11 +135,13 @@ import {
   ITEM_DB_UPDATED,
   RELIC_DB_UPDATED,
   ARBI_RUN_SAVED,
+  ARBI_RUN_SKIPPED,
   PT_RUN_SAVED,
   WARFRAME_UI_SCALE_UPDATED,
 } from "./config/shared/ipcChannels";
 import * as statsTracker from "./services/statsTracker";
 import * as arbiRunTracker from "./services/arbiRunTracker";
+import { initArbiVitusLink, stopArbiVitusLink } from "./services/arbiVitusLink";
 import * as ptRunTracker from "./services/profitTakerTracker";
 import { setOcrDebugDumpsEnabled } from "./services/rewardScanDebug";
 import * as arbiIpc from "./ipc/arbiIpc";
@@ -500,6 +504,11 @@ function initTrackersAndSettings(profileStage: ProfileStage): void {
   statsTracker.loadHistory();
   tradeTracker.loadTradeLog();
   arbiRunTracker.initArbiTracker();
+  // Each window upserts by id, so a run that gained measured Vitus goes out as a save.
+  initArbiVitusLink((run) => {
+    popoutIpc.broadcastToRenderers(ARBI_RUN_SAVED, run);
+    arbiOverlayIpc.refreshArbiSummary(run);
+  });
   arbiRunTracker.setArbiTrackingEnabled(ctx.overlaySettings.arbiTrackingEnabled !== false);
   ptRunTracker.initPtTracker();
   // One user-facing toggle covers both EE.log run trackers.
@@ -575,8 +584,55 @@ function registerIpcHandlers(profileStage: ProfileStage): void {
   profileStage("ipc:register", ipcRegisterStart);
 }
 
+function rebuildGameData(source: string): void {
+  const startedAt = performance.now();
+  itemDb.buildDatabase();
+  popoutIpc.broadcastToRenderers(ITEM_DB_UPDATED);
+  // Relics and their reward names depend on both sources.
+  relicService.invalidateRelicDatabase();
+  onRelicDataUpdated();
+  log.info(
+    `[ItemDB] Rebuilt with refreshed ${source} in ${Math.round(performance.now() - startedAt)} ms`,
+  );
+}
+
+// Both sources can change within seconds at startup, so coalesce their main-thread rebuilds.
+const gameDataRebuild = createCoalescedTask(
+  (reasons) => {
+    const source = reasons.join(" + ");
+    try {
+      rebuildGameData(source);
+    } catch (err) {
+      log.error(`[ItemDB] Rebuild failed after refreshing ${source}:`, err);
+    }
+  },
+  {
+    delayMs: 2000,
+    maxWaitMs: 15000,
+    isBusy: rewardOverlayIpc.isRewardFlowActive,
+    maxBusyWaitMs: 60000,
+  },
+);
+
+function onWfcdFeedChanged(): void {
+  gameDataRebuild.request("WFCD update");
+}
+
+function onWfcdFeedLiveChanged(live: boolean): void {
+  if (!live) {
+    void relicDataUpdate.startRelicDataUpdates(onRelicDataUpdated);
+  } else if (relicDataUpdate.retireRelicDataUpdates()) {
+    gameDataRebuild.request("relic fallback retired");
+  }
+}
+
 function initDataSources(profileStage: ProfileStage): void {
   const itemDbStart = Date.now();
+  try {
+    wfcdFeedUpdate.applyCachedWfcdCategories();
+  } catch (err) {
+    log.error("[ItemDB] Failed to apply cached WFCD categories:", err);
+  }
   publicExportSource.loadOverlayFromDisk();
   setLiveNodeNames(publicExportSource.getLiveRegions());
   itemDb.buildDatabase();
@@ -588,11 +644,7 @@ function initDataSources(profileStage: ProfileStage): void {
     .then(({ changed }) => {
       const named = setLiveNodeNames(publicExportSource.getLiveRegions());
       if (named) log.info(`[Regions] ${named} node(s) named from DE's live export`);
-      if (changed) {
-        itemDb.buildDatabase();
-        popoutIpc.broadcastToRenderers(ITEM_DB_UPDATED);
-        log.info("[ItemDB] Rebuilt with refreshed DE public export");
-      }
+      if (changed && !isQuitting()) gameDataRebuild.request("DE public export");
     })
     .catch((err: Error) => log.error("[ItemDB] DE public export refresh failed:", err));
 
@@ -680,6 +732,7 @@ function initGameMonitoring(profileStage: ProfileStage): void {
       popoutIpc.broadcastToRenderers(ARBI_RUN_SAVED, run);
       arbiOverlayIpc.maybeShowArbiSummary(run);
     },
+    onArbiRunSkipped: (info) => popoutIpc.broadcastToRenderers(ARBI_RUN_SKIPPED, info),
     onPtRunSaved: (run) => popoutIpc.broadcastToRenderers(PT_RUN_SAVED, run),
   });
   if (eeLogPath) log.info("[EELog] Monitoring:", eeLogPath);
@@ -804,10 +857,10 @@ void app.whenReady().then(async () => {
     void rewardOcrOnnx.warmupRewardStripOnnx();
   }, 6000).unref();
 
-  // Newer relic data replaces the bundled relics; the 4.9 MB parse stays off first paint.
+  // Keep WFCD parsing and the database rebuild off first paint.
   setTimeout(() => {
     if (isQuitting()) return;
-    void relicDataUpdate.startRelicDataUpdates(onRelicDataUpdated);
+    void wfcdFeedUpdate.startWfcdFeedUpdates(onWfcdFeedChanged, undefined, onWfcdFeedLiveChanged);
   }, 5000).unref();
 
   initGameMonitoring(profileStage);
@@ -894,8 +947,11 @@ app.on("before-quit", (event) => {
   apiHelperRunner.stopPolling();
   eeLogMonitor.stopWatching();
   missionRewardsIpc.stop();
+  stopArbiVitusLink();
   marketAlerts.stopMarketAlerts();
+  wfcdFeedUpdate.stopWfcdFeedUpdates();
   relicDataUpdate.stopRelicDataUpdates();
+  gameDataRebuild.cancel();
   stopOverlayHotkeyGate();
   stopWarframeLifecycle();
   overlayIpc.unregisterOverlayHotkey();
