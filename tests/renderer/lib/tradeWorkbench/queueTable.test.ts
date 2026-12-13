@@ -92,6 +92,12 @@ const needsOk = row("needs-ok", { quantity: 4 });
 const missing = row("missing", { manualPrice: null });
 const checking = row("checking", { manualPrice: null });
 const unticked = row("unticked", { selected: false, manualPrice: null });
+const suggestedUpdate = row("suggested-update", {
+  existingOrder: order,
+  manualPrice: null,
+  suggestion: held.suggestion,
+});
+const staleContext = { ...ctx, pricesStale: true };
 
 describe("hasStaleSuggestion", () => {
   it("marks only a visible suggestion while pricing is blocked", () => {
@@ -194,6 +200,15 @@ describe("sortQueueRowIds", () => {
     expect(sortQueueRowIds([...rows].reverse(), { key: "status", direction: "asc" }, ctx)).toEqual(
       rows.map((r) => r.rowId),
     );
+  });
+
+  it("sorts stale suggestions immediately after rows with no price", () => {
+    const rows = [fullyProtected, suggestedUpdate, missing];
+    expect(sortQueueRowIds(rows, { key: "status", direction: "asc" }, staleContext)).toEqual([
+      missing.rowId,
+      suggestedUpdate.rowId,
+      fullyProtected.rowId,
+    ]);
   });
 
   const market = { lowestSell: 10, highestBuy: null, activeSellers: 1, spread: null };
@@ -325,6 +340,25 @@ describe("activeRunRows", () => {
 });
 
 describe("rowStatus and queueRowStatusText", () => {
+  it("marks stale suggestions while preserving manual prices and existing-order fallbacks", () => {
+    expect(rowStatus(suggestedUpdate, ctx)).toEqual({ kind: "update", from: 59, to: 50 });
+    const stale = rowStatus(suggestedUpdate, staleContext);
+    expect(stale).toEqual({ kind: "stale" });
+    expect(queueRowStatusText(stale, t)).toBe("Not updated");
+    expect(rowStatus(held, staleContext)).toEqual({ kind: "stale" });
+    expect(rowStatus({ ...suggestedUpdate, selected: false }, staleContext)).toEqual({
+      kind: "stale",
+    });
+    expect(rowStatus({ ...suggestedUpdate, manualPrice: 61 }, staleContext)).toEqual({
+      kind: "update",
+      from: 59,
+      to: 61,
+    });
+    expect(rowStatus({ ...missing, existingOrder: order }, staleContext)).toEqual({
+      kind: "unchanged",
+    });
+  });
+
   const cases: [WorkbenchQueueRow, QueueRowStatus, string][] = [
     [checking, { kind: "checking" }, "Checking price..."],
     [held, { kind: "held" }, "Held"],
@@ -384,20 +418,18 @@ describe("rowStatus and queueRowStatusText", () => {
     },
   );
 
-  it.each(["failed", "blocked"] as const)("translates %s status without raw details", (status) => {
+  it.each(["failed", "blocked"] as const)("shows a short label for %s status", (status) => {
     const progress: WorkbenchRowProgress = {
-      rowId: checking.rowId,
-      itemName: checking.itemName,
+      rowId: suggestedUpdate.rowId,
+      itemName: suggestedUpdate.itemName,
       status,
       error: "server detail",
       errorCode: "rejected",
     };
     const runRows = new Map([[progress.rowId, progress]]);
-    const result = rowStatus({ ...checking, selected: false }, { ...ctx, runRows });
-    expect(result.kind).toBe("failed");
-    expect(queueRowStatusText(result, t)).toBe(
-      `warframe.market didn't accept the order for ${checking.itemName}.`,
-    );
+    const result = rowStatus(suggestedUpdate, { ...staleContext, runRows });
+    expect(result).toEqual({ kind: "failed", progress });
+    expect(queueRowStatusText(result, t)).toBe("Failed");
   });
 
   it("ignores progress for a different item with the same row ID", () => {

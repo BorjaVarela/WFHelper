@@ -10,7 +10,6 @@ import {
   rowNeedsOverride,
   type WorkbenchQueueRow,
 } from "./queueModel.js";
-import { runErrorText } from "./runResults.js";
 
 type RunRow = WorkbenchRowProgress & { untickedOnly?: boolean };
 export type RunRows = ReadonlyMap<string, RunRow>;
@@ -19,6 +18,7 @@ interface QueueTableContext {
   salesFloorPercent: number;
   ordersReady: boolean;
   checkingPriceIds: ReadonlySet<string>;
+  pricesStale?: boolean;
   runRows?: RunRows;
 }
 
@@ -52,6 +52,7 @@ export type QueueRowStatus =
   | { kind: "held" }
   | { kind: "needs-ok" }
   | { kind: "no-price" }
+  | { kind: "stale" }
   | { kind: "protected" }
   | { kind: "zero-qty" }
   | { kind: "unchanged" }
@@ -69,11 +70,12 @@ const statusRank: Record<QueueRowStatus["kind"], number> = {
   held: 7,
   "needs-ok": 8,
   "no-price": 9,
-  protected: 10,
-  "zero-qty": 11,
-  unchanged: 12,
-  update: 13,
-  new: 14,
+  stale: 10,
+  protected: 11,
+  "zero-qty": 12,
+  unchanged: 13,
+  update: 14,
+  new: 15,
 };
 
 // Missing prices sort ahead of overrides even when the row shows the override prompt.
@@ -129,6 +131,7 @@ export function rowStatus(row: WorkbenchQueueRow, ctx: QueueTableContext): Queue
     }
   }
 
+  if (hasStaleSuggestion(row, ctx.pricesStale ?? false)) return { kind: "stale" };
   if (!row.selected) return { kind: "unticked" };
   if (ctx.checkingPriceIds.has(row.rowId)) return { kind: "checking" };
   if (row.quantity > 0 && rowHeldBySalesFloor(row, ctx.salesFloorPercent)) return { kind: "held" };
@@ -147,7 +150,6 @@ export function rowStatus(row: WorkbenchQueueRow, ctx: QueueTableContext): Queue
 }
 
 export function queueRowStatusText(status: QueueRowStatus, t: Translator): string {
-  if (status.kind === "failed") return runErrorText(status.progress, t);
   if (status.kind === "checking") return t("workbench.row.checkingPrice");
   if (status.kind === "unchanged") return t("workbench.row.listedUnchanged");
   if (status.kind === "new") return t("workbench.status.new", { price: status.price });

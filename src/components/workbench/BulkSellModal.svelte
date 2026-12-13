@@ -1042,6 +1042,8 @@
 
     <div
       class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3"
+      class:opacity-45={listingReview !== null}
+      data-workbench-body
       inert={listingReview !== null}
     >
       {#if showLegend}

@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import {
     applyFrozenOrder,
+    hasStaleSuggestion,
     rowStatus,
     sortQueueRowIds,
     type QueueSort,
@@ -76,7 +77,13 @@
     ["price", "workbench.table.price"],
     ["status", "browse.status"],
   ] as const;
-  const context = $derived({ salesFloorPercent, ordersReady, checkingPriceIds, runRows });
+  const context = $derived({
+    salesFloorPercent,
+    ordersReady,
+    checkingPriceIds,
+    pricesStale,
+    runRows,
+  });
   let sort = $state<QueueSort>({ key: "default", direction: "desc" });
   let orderIds = $state.raw<string[]>([]);
   let limit = $state(PAGE_SIZE);
@@ -167,7 +174,7 @@
       {#each visibleRows as row (row.rowId)}
         <WorkbenchQueueRow
           {row}
-          {pricesStale}
+          staleSuggestion={hasStaleSuggestion(row, context.pricesStale)}
           status={rowStatus(row, context)}
           canSetKeep={row.item.inventoryGroup === "full_sets"}
           isLocked={inventorySafety.locks.includes(rowSafetyKey(row))}

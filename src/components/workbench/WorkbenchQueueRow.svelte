@@ -10,11 +10,8 @@
     rowWarnings,
     type WorkbenchQueueRow,
   } from "../../lib/tradeWorkbench/queueModel.js";
-  import {
-    hasStaleSuggestion,
-    queueRowStatusText,
-    type QueueRowStatus,
-  } from "../../lib/tradeWorkbench/queueTable.js";
+  import { queueRowStatusText, type QueueRowStatus } from "../../lib/tradeWorkbench/queueTable.js";
+  import { runErrorText } from "../../lib/tradeWorkbench/runResults.js";
   import type { WorkbenchDampingReason } from "../../lib/tradeWorkbench/pricingStrategies.js";
   import {
     ignoredListingsLabel,
@@ -24,7 +21,7 @@
 
   interface Props {
     row: WorkbenchQueueRow;
-    pricesStale: boolean;
+    staleSuggestion: boolean;
     status: QueueRowStatus;
     /** Set-keep only applies to assembled-set rows. */
     canSetKeep: boolean;
@@ -47,7 +44,7 @@
 
   const {
     row,
-    pricesStale,
+    staleSuggestion,
     status,
     canSetKeep,
     isLocked,
@@ -80,7 +77,6 @@
         ),
   );
   const needsOverride = $derived(rowNeedsOverride(row));
-  const staleSuggestion = $derived(hasStaleSuggestion(row, pricesStale));
   const fallbackPrice = $derived(effectivePrice({ ...row, manualPrice: null }));
   const median = $derived(row.salesMedian48h == null ? null : Math.round(row.salesMedian48h));
   const ignored = $derived(row.suggestion && ignoredListingsLabel(row.suggestion.inputs, t));
@@ -170,7 +166,7 @@
       <div class="text-xs text-text-muted">
         {t("workbench.row.liquidity", { count: row.market.activeSellers })}
       </div>
-      {#if ignored}<div class="text-xs text-text-muted">{ignored}</div>{/if}
+      {#if !staleSuggestion && ignored}<div class="text-xs text-text-muted">{ignored}</div>{/if}
     {:else}
       <span class="text-xs text-text-muted">{t("workbench.row.noMarketData")}</span>
     {/if}
@@ -202,7 +198,7 @@
       data-workbench-price
       onchange={changeManualPrice}
     />
-    {#if row.suggestion?.damping}
+    {#if !staleSuggestion && row.suggestion?.damping}
       <div class="text-xs text-warning">{t(DAMPING_KEYS[row.suggestion.damping.reason])}</div>
     {/if}
   </td>
@@ -211,6 +207,7 @@
       data-workbench-row-status={status.kind}
       data-workbench-row-unchanged={status.kind === "unchanged" ? "" : undefined}
       data-workbench-row-change={status.kind === "update" ? "" : undefined}
+      title={status.kind === "stale" ? t("workbench.row.priceStale") : undefined}
       class:text-danger={status.kind === "failed"}
       class:text-warning={["held", "needs-ok", "no-price"].includes(status.kind)}
       class:text-text-muted={[
@@ -219,8 +216,13 @@
         "zero-qty",
         "protected",
         "cancelled",
+        "stale",
       ].includes(status.kind)}>{queueRowStatusText(status, t)}</span
     >
+    {#if status.kind === "failed"}
+      {@const detail = runErrorText(status.progress, t)}
+      <div class="line-clamp-2 max-w-56 text-xs text-text-muted" title={detail}>{detail}</div>
+    {/if}
     {#if needsOverride}
       <label class="flex items-center gap-1 text-xs text-danger" title={reservationTitle}>
         <input

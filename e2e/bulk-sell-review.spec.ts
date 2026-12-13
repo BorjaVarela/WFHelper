@@ -142,11 +142,14 @@ test.describe("Bulk sell review", () => {
     const summary = footer.locator("[data-workbench-confirm-summary]");
     const send = footer.locator("[data-workbench-confirm-send]");
     const strip = footer.locator("[data-workbench-run-strip]");
+    const body = page.locator("[data-workbench-body]");
     const spareDefault = page.locator("[data-workbench-spare-default]");
     const safetyReset = page.locator("[data-workbench-safety-reset]");
     await expect(execute).toHaveText("List 1");
     await execute.click();
     await expect(summary).toBeVisible();
+    await expect(body).toHaveAttribute("inert", "");
+    await expect(body).toHaveCSS("opacity", "0.45");
     await expect(spareDefault).toBeDisabled();
     await expect(safetyReset).toBeDisabled();
     await expect(summary).toHaveText("1 update · 1 item · 61p total");
@@ -161,6 +164,8 @@ test.describe("Bulk sell review", () => {
 
     await page.keyboard.press("Enter");
     await expect(summary).toBeHidden();
+    await expect(body).not.toHaveAttribute("inert", "");
+    await expect(body).toHaveCSS("opacity", "1");
     await expect(spareDefault).toBeEnabled();
     await expect(safetyReset).toBeEnabled();
     await expect(execute).toBeEnabled();
@@ -213,7 +218,10 @@ test.describe("Bulk sell review", () => {
     await expect(failure).toHaveCount(1);
     const message = "Bronco Prime Receiver isn't on warframe.market, so it can't be listed here.";
     await expect(failure).toHaveText(message);
-    await expect(row.locator('[data-workbench-row-status="failed"]')).toHaveText(message);
+    await expect(row.locator('[data-workbench-row-status="failed"]')).toHaveText("Failed");
+    await expect(row).toContainText(message);
+    await expect(row.getByText(message, { exact: true })).toHaveAttribute("title", message);
+    await expect(row.getByText(message, { exact: true })).toHaveCSS("-webkit-line-clamp", "2");
     await expect(row.locator("[data-workbench-select]")).toBeChecked();
     await expect(row.locator("[data-workbench-price]")).toHaveAttribute("placeholder", "59");
     await expect(footer.locator("[data-workbench-totals]")).toHaveText(

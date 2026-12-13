@@ -2082,6 +2082,7 @@
   "workbench.status.placed": "已上架",
   "workbench.status.placing": "正在上架...",
   "workbench.status.protected": "全部受保护",
+  "workbench.status.stale": "未更新",
   "workbench.status.unticked": "未勾选",
   "workbench.status.update": "改价 {from}p → {to}p",
   "workbench.status.waiting": "等待中",

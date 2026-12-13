@@ -229,6 +229,10 @@ export function suggestPrice(
   }
 
   if (config.id === "target-margin") {
+    const marginInputs = { ...inputs, costPlat: config.costPlat };
+    if (!Number.isFinite(config.costPlat) || config.costPlat <= 0) {
+      return { strategyId: config.id, price: null, confidence: 0, inputs: marginInputs };
+    }
     const unitAsk = Math.ceil(config.costPlat * (1 + config.marginPercent / 100));
     const price = listPrice(unitAsk);
     const overpriced = price != null && cheapest != null && unitAsk > cheapest;
@@ -237,7 +241,7 @@ export function suggestPrice(
         strategyId: config.id,
         price,
         confidence: price == null ? 0 : overpriced ? 0.3 : 0.6,
-        inputs: { ...inputs, costPlat: config.costPlat },
+        inputs: marginInputs,
       },
       ctx,
       book,

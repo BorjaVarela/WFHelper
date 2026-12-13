@@ -2082,6 +2082,7 @@
   "workbench.status.placed": "Eingestellt",
   "workbench.status.placing": "Wird eingestellt...",
   "workbench.status.protected": "Alles geschützt",
+  "workbench.status.stale": "Nicht aktualisiert",
   "workbench.status.unticked": "Nicht ausgewählt",
   "workbench.status.update": "Ändern von {from}p auf {to}p",
   "workbench.status.waiting": "Wartet",

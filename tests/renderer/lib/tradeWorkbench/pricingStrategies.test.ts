@@ -171,13 +171,20 @@ describe("workbench pricing strategies", () => {
     expect(result.damping).toEqual({ applied: true, reason: "depth", undampedPrice: 6 });
   });
 
-  it("target-margin with no cost yields no price instead of a 1p ask", () => {
-    const result = suggestPrice(
-      { id: "target-margin", costPlat: 0, marginPercent: 20 },
-      ctx([listing(40)]),
-    );
-    expect(result.price).toBeNull();
-    expect(result.confidence).toBe(0);
+  it("target-margin rejects invalid costs, including when the arithmetic gives a positive ask", () => {
+    for (const [costPlat, marginPercent] of [
+      [0, 20],
+      [-10, -200],
+      [NaN, 20],
+      [Infinity, 20],
+    ]) {
+      const result = suggestPrice(
+        { id: "target-margin", costPlat, marginPercent },
+        ctx([listing(40)]),
+      );
+      expect(result.price, `price at cost ${costPlat}`).toBeNull();
+      expect(result.confidence).toBe(0);
+    }
   });
 
   it("target-margin at a cost that rounds below 1p yields no price", () => {

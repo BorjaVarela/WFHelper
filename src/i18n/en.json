@@ -2102,6 +2102,7 @@
   "workbench.status.placed": "Placed",
   "workbench.status.placing": "Listing...",
   "workbench.status.protected": "All protected",
+  "workbench.status.stale": "Not updated",
   "workbench.status.unticked": "Not ticked",
   "workbench.status.update": "Update {from}p → {to}p",
   "workbench.status.waiting": "Waiting",
