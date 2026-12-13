@@ -8,7 +8,8 @@ const h = vi.hoisted(() => ({
   running: false as boolean | null,
   userData: "",
   info: vi.fn(),
-  nativeScan: vi.fn(async () => ({ authz: null, reason: "process-not-found" })),
+  cache: vi.fn(),
+  nativeScan: vi.fn(async () => ({ authz: null as string | null, reason: "process-not-found" })),
   spawn: vi.fn(),
 }));
 
@@ -20,6 +21,19 @@ vi.mock("../../services/logger", () => ({
   withScope: () => ({ info: h.info, warn: vi.fn(), error: vi.fn() }),
 }));
 vi.mock("../../services/gameMemoryWin", () => ({ readGameAuthzWin: h.nativeScan }));
+vi.mock("../../services/codexProfile", () => ({
+  getCachedAuthz: () => ({ authz: null }),
+  cacheAuthz: h.cache,
+  noteAuthz: vi.fn(),
+  invalidateCachedAuthz: vi.fn(),
+}));
+vi.mock("node:https", () => ({
+  default: {
+    get: vi.fn(() => {
+      throw new Error("unexpected fetch");
+    }),
+  },
+}));
 vi.mock("../../services/warframeStatus", () => ({
   getWarframeProcessState: () => h.running,
   isWarframeRunningCached: () => h.running,
@@ -101,4 +115,33 @@ describe("helper polling while Warframe is closed", () => {
     expect(h.nativeScan).toHaveBeenCalledOnce();
     expect(runner.getStatus().lastRunReason).toBe("game-not-running");
   });
+});
+
+it("bounds startup and repeat delays for future and stale mtimes", () => {
+  expect(runner.initialHelperPollDelayMs(INTERVAL, -7.9e9)).toBe(INTERVAL);
+  expect(runner.initialHelperPollDelayMs(INTERVAL, INTERVAL + 1)).toBe(0);
+  expect(runner.initialHelperPollDelayMs(INTERVAL, Number.MAX_VALUE)).toBe(0);
+  expect(runner.initialHelperPollDelayMs(INTERVAL, 100)).toBe(INTERVAL - 100);
+  expect(runner.initialHelperPollDelayMs(9e9, -1)).toBe(2_147_483_647);
+  expect(runner.nextHelperPollDelayMs(true, null, 9e9)).toBe(2_147_483_647);
+});
+
+it("discards a late scan after stopPolling without writing or rescheduling", async () => {
+  h.running = true;
+  let finish!: () => void;
+  h.nativeScan.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ authz: "late", reason: "ok" });
+      }),
+  );
+  const notify = vi.fn();
+  runner.startPolling(INTERVAL, notify);
+  runner.stopPolling();
+  finish();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(h.cache).not.toHaveBeenCalled();
+  expect(notify).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+  expect(runner.getStatus()).toMatchObject({ running: false, lastRunAt: null });
 });
