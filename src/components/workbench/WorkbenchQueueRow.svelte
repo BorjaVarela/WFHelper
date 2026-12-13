@@ -10,15 +10,21 @@
     rowWarnings,
     type WorkbenchQueueRow,
   } from "../../lib/tradeWorkbench/queueModel.js";
-  import { queueRowStatusText, type QueueRowStatus } from "../../lib/tradeWorkbench/queueTable.js";
+  import {
+    hasStaleSuggestion,
+    queueRowStatusText,
+    type QueueRowStatus,
+  } from "../../lib/tradeWorkbench/queueTable.js";
   import type { WorkbenchDampingReason } from "../../lib/tradeWorkbench/pricingStrategies.js";
   import {
     ignoredListingsLabel,
     suggestionTooltip,
   } from "../../lib/tradeWorkbench/strategyLabels.js";
+  import { FIELD_CLASS } from "./fieldStyles.js";
 
   interface Props {
     row: WorkbenchQueueRow;
+    pricesStale: boolean;
     status: QueueRowStatus;
     /** Set-keep only applies to assembled-set rows. */
     canSetKeep: boolean;
@@ -41,6 +47,7 @@
 
   const {
     row,
+    pricesStale,
     status,
     canSetKeep,
     isLocked,
@@ -73,6 +80,7 @@
         ),
   );
   const needsOverride = $derived(rowNeedsOverride(row));
+  const staleSuggestion = $derived(hasStaleSuggestion(row, pricesStale));
   const fallbackPrice = $derived(effectivePrice({ ...row, manualPrice: null }));
   const median = $derived(row.salesMedian48h == null ? null : Math.round(row.salesMedian48h));
   const ignored = $derived(row.suggestion && ignoredListingsLabel(row.suggestion.inputs, t));
@@ -86,11 +94,6 @@
       })
       .join("\n"),
   );
-
-  const FIELD_CLASS =
-    "rounded-[var(--radius-md)] border border-[color:var(--ui-control-border)] " +
-    "bg-[var(--ui-control-bg)] px-2 py-1 text-right text-sm text-text-primary outline-none " +
-    "focus:border-accent-dim";
 
   function numberInput(event: Event): number | null {
     const value = (event.currentTarget as HTMLInputElement).value.trim();
@@ -144,7 +147,7 @@
   </td>
   <td class="text-right">
     <input
-      class="{FIELD_CLASS} w-16"
+      class="{FIELD_CLASS} py-1! text-right w-16"
       type="number"
       min="0"
       max={row.verdict.total}
@@ -183,13 +186,19 @@
   </td>
   <td class="text-right">
     <input
-      class="{FIELD_CLASS} w-20 placeholder:text-text-secondary"
+      class="{FIELD_CLASS} py-1! text-right w-20 placeholder:text-text-secondary {staleSuggestion
+        ? 'placeholder:opacity-50 placeholder:line-through'
+        : ''}"
       type="number"
       min="1"
       aria-label={t("workbench.table.price")}
       placeholder={String(fallbackPrice ?? "")}
       value={row.manualPrice ?? ""}
-      title={row.suggestion ? suggestionTooltip(row.suggestion, t) : undefined}
+      title={staleSuggestion
+        ? t("workbench.row.priceStale")
+        : row.suggestion
+          ? suggestionTooltip(row.suggestion, t)
+          : undefined}
       data-workbench-price
       onchange={changeManualPrice}
     />
@@ -251,7 +260,7 @@
       <label class="flex items-center gap-1 text-text-muted">
         {t("workbench.safety.sparePlaceholder")}
         <input
-          class="{FIELD_CLASS} w-12"
+          class="{FIELD_CLASS} py-1! text-right w-12"
           type="number"
           min="0"
           title={t("workbench.safety.spareHint")}

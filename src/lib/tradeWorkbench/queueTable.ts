@@ -33,6 +33,10 @@ export interface QueueSort {
   direction: "asc" | "desc";
 }
 
+export function hasStaleSuggestion(row: WorkbenchQueueRow, pricesStale: boolean): boolean {
+  return pricesStale && row.manualPrice == null && row.suggestion?.price != null;
+}
+
 export type QueueRowStatus =
   | { kind: "waiting" }
   | { kind: "placing" }

@@ -23,6 +23,7 @@
     filteredRows: readonly QueueRow[];
     selectFiltered: (next: (row: QueueRow) => boolean) => void;
     pricingSettled: boolean;
+    pricesStale: boolean;
     runRows: ReadonlyMap<string, WorkbenchRowProgress>;
     ordersReady: boolean;
     inventorySafety: InventorySafetySettings;
@@ -47,6 +48,7 @@
     filteredRows,
     selectFiltered,
     pricingSettled,
+    pricesStale,
     runRows,
     ordersReady,
     inventorySafety,
@@ -165,6 +167,7 @@
       {#each visibleRows as row (row.rowId)}
         <WorkbenchQueueRow
           {row}
+          {pricesStale}
           status={rowStatus(row, context)}
           canSetKeep={row.item.inventoryGroup === "full_sets"}
           isLocked={inventorySafety.locks.includes(rowSafetyKey(row))}

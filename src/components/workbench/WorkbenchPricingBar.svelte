@@ -1,10 +1,3 @@
-<script module lang="ts">
-  export const FIELD_CLASS =
-    "rounded-[var(--radius-md)] border border-[color:var(--ui-control-border)] " +
-    "bg-[var(--ui-control-bg)] px-2 py-1.5 text-sm text-text-primary outline-none " +
-    "focus:border-accent-dim";
-</script>
-
 <script lang="ts">
   import { tr } from "../../lib/i18n.js";
   import {
@@ -18,8 +11,15 @@
     guardsAtDefaults,
     isValidPricingField,
   } from "../../stores/workbenchPricing.js";
+  import { FIELD_CLASS } from "./fieldStyles.js";
 
   interface Props {
+    marketDone: number;
+    marketTotal: number;
+    marketBusy: boolean;
+    remainingMarketCount: number;
+    onLoadMarket: () => void;
+    onStopMarket: () => void;
     strategyId: WorkbenchStrategyId;
     percentOffset: number;
     averageCount: number;
@@ -35,6 +35,12 @@
   }
 
   let {
+    marketDone,
+    marketTotal,
+    marketBusy,
+    remainingMarketCount,
+    onLoadMarket,
+    onStopMarket,
     strategyId = $bindable(),
     percentOffset = $bindable(),
     averageCount = $bindable(),
@@ -160,7 +166,38 @@
     </label>
   {/if}
 
-  <div class="ml-auto flex items-center gap-2">
+  <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+    {#if !marketBusy && remainingMarketCount > 0}
+      <button
+        type="button"
+        class="btn-secondary btn-sm"
+        data-workbench-load-market
+        onclick={onLoadMarket}
+      >
+        {t("workbench.loadMarket", { count: remainingMarketCount })}
+      </button>
+    {/if}
+    {#if marketTotal > 0}
+      <span
+        class="text-xs text-text-muted"
+        data-workbench-price-progress="{marketDone}/{marketTotal}"
+      >
+        {t(marketTotal === 1 ? "workbench.marketProgressOne" : "workbench.marketProgressOther", {
+          done: marketDone,
+          total: marketTotal,
+        })}
+      </span>
+    {/if}
+    {#if marketBusy}
+      <button
+        type="button"
+        class="btn-secondary btn-sm"
+        data-workbench-price-stop
+        onclick={onStopMarket}
+      >
+        {t("workbench.stopLoadingMarket")}
+      </button>
+    {/if}
     <button
       type="button"
       class="btn-secondary btn-sm gap-1"

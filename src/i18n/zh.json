@@ -2053,6 +2053,7 @@
   "workbench.row.listed": "已挂 {price}p",
   "workbench.row.listedQuantityChange": "数量 {from} → {to}",
   "workbench.row.listedUnchanged": "已上架，无变化",
+  "workbench.row.priceStale": "????????????????",
   "workbench.row.reserved": "{count} 件受保护",
   "workbench.row.override": "出售受保护物品",
   "workbench.row.median48h": "48 小时平均成交价 {price}p",

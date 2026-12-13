@@ -2073,6 +2073,7 @@
   "workbench.row.listed": "listed at {price}p",
   "workbench.row.listedQuantityChange": "qty {from} → {to}",
   "workbench.row.listedUnchanged": "Listed, no change",
+  "workbench.row.priceStale": "Not updated: fix the pricing fields above",
   "workbench.row.reserved": "{count} protected",
   "workbench.row.override": "Sell protected",
   "workbench.row.median48h": "48h avg sale {price}p",

@@ -4,6 +4,7 @@
     QueueListedFilter,
     WorkbenchQueueRow as QueueRow,
   } from "../../lib/tradeWorkbench/queueModel.js";
+  import { FIELD_CLASS } from "./fieldStyles.js";
 
   interface Props {
     filter: string;
@@ -12,7 +13,6 @@
     listedFilter: QueueListedFilter;
     attentionOnly: boolean;
     attentionCount: number;
-    FIELD_CLASS: string;
     t: Translator;
     noPriceHidden: number;
     matchingCount: number;
@@ -28,7 +28,6 @@
     listedFilter = $bindable(),
     attentionOnly = $bindable(),
     attentionCount,
-    FIELD_CLASS,
     t,
     noPriceHidden,
     matchingCount,

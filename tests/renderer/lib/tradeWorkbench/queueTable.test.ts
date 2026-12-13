@@ -11,6 +11,7 @@ import {
   activeRunRows,
   applyFrozenOrder,
   attentionSnapshot,
+  hasStaleSuggestion,
   queueRowStatusText,
   rowNeedsAttention,
   rowStatus,
@@ -91,6 +92,16 @@ const needsOk = row("needs-ok", { quantity: 4 });
 const missing = row("missing", { manualPrice: null });
 const checking = row("checking", { manualPrice: null });
 const unticked = row("unticked", { selected: false, manualPrice: null });
+
+describe("hasStaleSuggestion", () => {
+  it("marks only a visible suggestion while pricing is blocked", () => {
+    expect(hasStaleSuggestion(held, true)).toBe(true);
+    expect(hasStaleSuggestion(held, false)).toBe(false);
+    expect(hasStaleSuggestion({ ...held, manualPrice: 50 }, true)).toBe(false);
+    expect(hasStaleSuggestion({ ...missing, existingOrder: order }, true)).toBe(false);
+    expect(hasStaleSuggestion(missing, true)).toBe(false);
+  });
+});
 
 describe("rowNeedsAttention", () => {
   it("counts only ticked problems and waits for price checks", () => {

@@ -4,7 +4,8 @@
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
 
   import WorkbenchFooter from "./WorkbenchFooter.svelte";
-  import WorkbenchPricingBar, { FIELD_CLASS } from "./WorkbenchPricingBar.svelte";
+  import { FIELD_CLASS } from "./fieldStyles.js";
+  import WorkbenchPricingBar from "./WorkbenchPricingBar.svelte";
   import WorkbenchQueueFilters from "./WorkbenchQueueFilters.svelte";
   import WorkbenchQueueTable from "./WorkbenchQueueTable.svelte";
   import WorkbenchReview from "./WorkbenchReview.svelte";
@@ -1022,6 +1023,14 @@
         <button
           type="button"
           class="btn-secondary btn-sm"
+          disabled={listingReview !== null}
+          onclick={refreshSafety}
+        >
+          {t("workbench.refreshSafety")}
+        </button>
+        <button
+          type="button"
+          class="btn-secondary btn-sm"
           aria-pressed={showLegend}
           onclick={() => (showLegend = !showLegend)}
         >
@@ -1113,60 +1122,13 @@
         />
       {/if}
 
-      <WorkbenchQueueFilters
-        bind:filter
-        bind:minPlat
-        bind:maxPlat
-        bind:listedFilter
-        bind:attentionOnly={() => attentionOnly, setAttentionOnly}
-        attentionCount={attentionRows.length}
-        {FIELD_CLASS}
-        {t}
-        {noPriceHidden}
-        matchingCount={filteredRows.length}
-        {selectedCount}
-        {selectFiltered}
-        {clearSelection}
-      />
-
-      <div class="flex flex-wrap items-center gap-3">
-        {#if !marketBusy && remainingMarketCount > 0}
-          <button
-            type="button"
-            class="btn-secondary"
-            data-workbench-load-market
-            onclick={() => void loadMarketForSelected()}
-          >
-            {t("workbench.loadMarket", { count: remainingMarketCount })}
-          </button>
-        {/if}
-        {#if marketTotal > 0}
-          <span
-            class="text-xs text-text-muted"
-            data-workbench-price-progress="{marketDone}/{marketTotal}"
-          >
-            {t(
-              marketTotal === 1 ? "workbench.marketProgressOne" : "workbench.marketProgressOther",
-              { done: marketDone, total: marketTotal },
-            )}
-          </span>
-        {/if}
-        {#if marketBusy}
-          <button
-            type="button"
-            class="btn-secondary btn-sm"
-            data-workbench-price-stop
-            onclick={() => (marketAbort = true)}
-          >
-            {t("workbench.stopLoadingMarket")}
-          </button>
-        {/if}
-        <button type="button" class="btn-secondary" onclick={refreshSafety}>
-          {t("workbench.refreshSafety")}
-        </button>
-      </div>
-
       <WorkbenchPricingBar
+        {marketDone}
+        {marketTotal}
+        {marketBusy}
+        {remainingMarketCount}
+        onLoadMarket={() => void loadMarketForSelected()}
+        onStopMarket={() => (marketAbort = true)}
         bind:strategyId
         bind:percentOffset
         bind:averageCount
@@ -1181,6 +1143,21 @@
         bind:salesFloorPercentInput
       />
 
+      <WorkbenchQueueFilters
+        bind:filter
+        bind:minPlat
+        bind:maxPlat
+        bind:listedFilter
+        bind:attentionOnly={() => attentionOnly, setAttentionOnly}
+        attentionCount={attentionRows.length}
+        {t}
+        {noPriceHidden}
+        matchingCount={filteredRows.length}
+        {selectedCount}
+        {selectFiltered}
+        {clearSelection}
+      />
+
       <WorkbenchQueueTable
         totalCount={rows.length}
         {queueSummary}
@@ -1189,6 +1166,7 @@
         {filteredRows}
         {selectFiltered}
         {pricingSettled}
+        pricesStale={!pricingInputsValid}
         runRows={activeRunRows(run)}
         {ordersReady}
         inventorySafety={$inventorySafety}

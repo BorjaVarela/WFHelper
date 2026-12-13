@@ -57,8 +57,9 @@ test.describe("Bulk sell filters", () => {
 
   test("shows progress and a Stop button while prices load", async () => {
     if (!harness) throw new Error("Electron test harness was not initialized");
-    const progress = page.locator("[data-workbench-price-progress]");
-    const stop = page.locator("[data-workbench-price-stop]");
+    const bar = page.locator("[data-workbench-strategy]");
+    const progress = bar.locator("[data-workbench-price-progress]");
+    const stop = bar.locator("[data-workbench-price-stop]");
 
     try {
       await expect(progress).toHaveAttribute("data-workbench-price-progress", "0/1", {
@@ -121,13 +122,14 @@ test.describe("Bulk sell filters", () => {
   });
 
   test("offers to load missing prices after the automatic load fails", async () => {
-    const loadMarket = page.locator("[data-workbench-load-market]");
+    const bar = page.locator("[data-workbench-strategy]");
+    const loadMarket = bar.locator("[data-workbench-load-market]");
     await expect(loadMarket).toBeVisible({ timeout: 30_000 });
     await expect(loadMarket).toHaveText("Load missing prices (1)");
     await expect(page.locator("[data-workbench-price-failed]")).toContainText(
       "1 item has no market data and stays unlisted",
     );
-    await expect(page.locator("[data-workbench-price-progress]")).toHaveAttribute(
+    await expect(bar.locator("[data-workbench-price-progress]")).toHaveAttribute(
       "data-workbench-price-progress",
       "1/1",
     );

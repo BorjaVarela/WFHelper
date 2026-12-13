@@ -2053,6 +2053,7 @@
   "workbench.row.listed": "eingestellt für {price}p",
   "workbench.row.listedQuantityChange": "Menge {from} → {to}",
   "workbench.row.listedUnchanged": "Eingestellt, unverändert",
+  "workbench.row.priceStale": "Nicht aktualisiert: Korrigiere die Preisfelder oben",
   "workbench.row.reserved": "{count} geschützt",
   "workbench.row.override": "Geschütztes verkaufen",
   "workbench.row.median48h": "48h-Durchschnittsverkaufspreis {price}p",

@@ -440,7 +440,8 @@ test.describe("Bulk sell after signing in", () => {
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 
     // Four undercutters clear the depth guard. The 15% cap allows a 16p drop from 110p.
-    await expect(row.locator("[data-workbench-price]")).toHaveAttribute("placeholder", "94");
+    const price = row.locator("[data-workbench-price]");
+    await expect(price).toHaveAttribute("placeholder", "94");
     await expect(row.locator("[data-workbench-row-change]")).toHaveText("Update 110p → 94p");
     await expect(footer.locator("[data-workbench-totals]")).toHaveText(
       "1 update · 1 item · 94p total",
@@ -459,6 +460,10 @@ test.describe("Bulk sell after signing in", () => {
     const dropPercent = guards.getByLabel("Biggest price drop (%)");
     const previousValue = await dropPercent.inputValue();
     await dropPercent.fill("0");
+    const staleTitle = "Not updated: fix the pricing fields above";
+    await expect(price).toHaveAttribute("placeholder", "94");
+    await expect(price).toHaveAttribute("title", staleTitle);
+    await expect(price).toHaveClass(/placeholder:line-through/);
     const reason = footer.locator('[data-workbench-blocked-reason="pricing-inputs"]');
     const hint = reason.locator("[data-workbench-pricing-invalid]");
     await expect(reason).toBeVisible();
@@ -475,6 +480,8 @@ test.describe("Bulk sell after signing in", () => {
 
     await dropPercent.fill(previousValue);
     await expect(hint).toHaveCount(0);
+    await expect(price).not.toHaveAttribute("title", staleTitle);
+    await expect(price).not.toHaveClass(/placeholder:line-through/);
     await expect(execute).toHaveText("List 1");
     await expect(execute).toBeEnabled();
   });
