@@ -269,7 +269,7 @@
         {t("workbench.row.override")}
       </label>
     {/if}
-    {#if median != null && rowBelowSalesFloor(row, salesFloorPercent)}
+    {#if row.quantity > 0 && median != null && rowBelowSalesFloor(row, salesFloorPercent)}
       <label
         class="flex items-center gap-1 text-xs text-danger"
         title={t("workbench.row.confirmSalesHint", { percent: salesFloorPercent, median })}
@@ -337,8 +337,17 @@
             {t("workbench.safety.setKeep")}
           </button>
         {/if}
-        {#if reservationTitle}
-          <div class="whitespace-pre-line text-text-secondary">{reservationTitle}</div>
+        {#if row.verdict.reservations.length > 0}
+          <ul class="list-disc pl-4 text-text-secondary">
+            {#each row.verdict.reservations as reservation}
+              {@const label = t(reservation.reasonKey, reservation.params)}
+              <li data-workbench-row-reason>
+                {reservation.params?.count === reservation.quantity
+                  ? label
+                  : `${label} (${reservation.quantity})`}
+              </li>
+            {/each}
+          </ul>
         {/if}
       </div>
     </td>
