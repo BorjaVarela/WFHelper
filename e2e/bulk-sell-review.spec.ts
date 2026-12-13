@@ -193,7 +193,9 @@ test.describe("Bulk sell review", () => {
     ).toBeVisible();
     const failure = results.locator("[data-workbench-run-failure]");
     await expect(failure).toHaveCount(1);
-    await expect(failure).toContainText('No warframe.market item for "bronco_prime_receiver"');
+    const message = "Bronco Prime Receiver isn't on warframe.market, so it can't be listed here.";
+    await expect(failure).toHaveText(message);
+    await expect(row.locator('[data-workbench-row-status="failed"]')).toHaveText(message);
     await expect(row.locator("[data-workbench-select]")).toBeChecked();
     await expect(row.locator("[data-workbench-price]")).toHaveAttribute("placeholder", "59");
     await expect(footer.locator("[data-workbench-totals]")).toHaveText(

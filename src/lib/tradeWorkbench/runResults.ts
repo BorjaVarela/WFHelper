@@ -4,7 +4,13 @@ import type {
   WorkbenchRunProgress,
   WorkbenchState,
 } from "../../../config/shared/tradeWorkbenchTypes.js";
+import type { Translator } from "../i18n.js";
 import type { WorkbenchQueueRow } from "./queueModel.js";
+
+export function runErrorText(row: WorkbenchRowProgress, t: Translator): string {
+  const code = row.errorCode === "journal" ? "other" : (row.errorCode ?? "other");
+  return t(`workbench.runError.${code}`, { item: row.itemName });
+}
 
 export function stateAfterStart(
   current: WorkbenchState | null,

@@ -4,7 +4,7 @@
     WorkbenchStopReason,
   } from "../../../config/shared/tradeWorkbenchTypes.js";
   import { locale, type MessageKey, type Translator } from "../../lib/i18n.js";
-  import type { summarizeRun } from "../../lib/tradeWorkbench/runResults.js";
+  import { runErrorText, type summarizeRun } from "../../lib/tradeWorkbench/runResults.js";
 
   interface Props {
     run: WorkbenchRunProgress;
@@ -114,13 +114,8 @@
     {#if summary.failed || summary.cancelled}
       <div class="text-text-secondary">{t("workbench.run.retry")}</div>
       {#each failures.slice(0, 3) as row (row.rowId)}
-        {@const error = row.error || stopReason || t("workbench.review.class.failed")}
-        <div
-          class="truncate text-xs text-danger"
-          data-workbench-run-failure={row.rowId}
-          title={error}
-        >
-          {row.itemName}: {error}
+        <div class="text-xs text-danger" data-workbench-run-failure={row.rowId}>
+          {runErrorText(row, t)}
         </div>
       {/each}
       {#if failures.length > 3}

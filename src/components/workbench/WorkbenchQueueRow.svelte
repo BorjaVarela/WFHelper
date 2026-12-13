@@ -219,9 +219,7 @@
         "zero-qty",
         "protected",
         "cancelled",
-      ].includes(status.kind)}
-      title={status.kind === "failed" ? status.error : undefined}
-      >{queueRowStatusText(status, t)}</span
+      ].includes(status.kind)}>{queueRowStatusText(status, t)}</span
     >
     {#if needsOverride}
       <label class="flex items-center gap-1 text-xs text-danger" title={reservationTitle}>

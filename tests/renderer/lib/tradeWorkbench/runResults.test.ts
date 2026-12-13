@@ -1,6 +1,9 @@
+import { get } from "svelte/store";
 import { describe, expect, it } from "vitest";
 
+import { tr } from "../../../../src/lib/i18n.js";
 import {
+  runErrorText,
   stateAfterStart,
   summarizeRun,
   untickPlacedRows,
@@ -24,6 +27,27 @@ const run: WorkbenchRunProgress = {
   startedAt: 1,
   rows: statuses.map((status) => ({ rowId: status, itemName: status, status })),
 };
+
+describe("runErrorText", () => {
+  const row: WorkbenchRowProgress = {
+    rowId: "id",
+    itemName: "Bronco Prime Receiver",
+    status: "failed",
+    error: 'No warframe.market item for "bronco_prime_receiver"',
+  };
+
+  it("uses the item name instead of the catalog slug", () => {
+    expect(runErrorText({ ...row, errorCode: "unknown-item" }, get(tr))).toBe(
+      "Bronco Prime Receiver isn't on warframe.market, so it can't be listed here.",
+    );
+  });
+
+  it.each([undefined, "journal", "other"] as const)("hides raw details for %s", (errorCode) => {
+    expect(runErrorText(errorCode ? { ...row, errorCode } : row, get(tr))).toBe(
+      "Something went wrong listing Bronco Prime Receiver.",
+    );
+  });
+});
 
 describe("stateAfterStart", () => {
   const startState: WorkbenchState = {

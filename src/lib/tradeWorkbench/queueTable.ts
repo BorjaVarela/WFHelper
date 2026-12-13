@@ -10,6 +10,7 @@ import {
   rowNeedsOverride,
   type WorkbenchQueueRow,
 } from "./queueModel.js";
+import { runErrorText } from "./runResults.js";
 
 interface QueueTableContext {
   salesFloorPercent: number;
@@ -41,7 +42,7 @@ export type QueueRowStatus =
   | { kind: "waiting" }
   | { kind: "placing" }
   | { kind: "placed" }
-  | { kind: "failed"; error: string }
+  | { kind: "failed"; progress: WorkbenchRowProgress }
   | { kind: "cancelled" }
   | { kind: "unticked" }
   | { kind: "checking" }
@@ -94,8 +95,12 @@ export function attentionSnapshot(
 export function activeRunRows(
   run: WorkbenchRunProgress | null | undefined,
 ): Map<string, WorkbenchRowProgress> {
-  if (!run || run.finishedAt != null) return new Map();
-  return new Map(run.rows.map((row) => [row.rowId, row]));
+  if (!run) return new Map();
+  const rows =
+    run.finishedAt == null
+      ? run.rows
+      : run.rows.filter((row) => row.status === "failed" || row.status === "blocked");
+  return new Map(rows.map((row) => [row.rowId, row]));
 }
 
 export function rowStatus(row: WorkbenchQueueRow, ctx: QueueTableContext): QueueRowStatus {
@@ -110,7 +115,7 @@ export function rowStatus(row: WorkbenchQueueRow, ctx: QueueTableContext): Queue
         return { kind: "placed" };
       case "failed":
       case "blocked":
-        return { kind: "failed", error: progress.error ?? "" };
+        return { kind: "failed", progress };
       case "cancelled":
         return { kind: "cancelled" };
     }
@@ -134,6 +139,7 @@ export function rowStatus(row: WorkbenchQueueRow, ctx: QueueTableContext): Queue
 }
 
 export function queueRowStatusText(status: QueueRowStatus, t: Translator): string {
+  if (status.kind === "failed") return runErrorText(status.progress, t);
   if (status.kind === "checking") return t("workbench.row.checkingPrice");
   if (status.kind === "unchanged") return t("workbench.row.listedUnchanged");
   if (status.kind === "new") return t("workbench.status.new", { price: status.price });

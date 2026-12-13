@@ -1167,7 +1167,7 @@
         {selectFiltered}
         {pricingSettled}
         pricesStale={!pricingInputsValid}
-        runRows={activeRunRows(run)}
+        runRows={activeRunRows(run?.planId === dismissedRunPlanId ? null : run)}
         {ordersReady}
         inventorySafety={$inventorySafety}
         {t}

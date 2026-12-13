@@ -274,10 +274,21 @@ describe("activeRunRows", () => {
     ],
   };
 
-  it("returns an empty map for missing or finished runs", () => {
+  it("returns an empty map for missing runs or finished runs without failures", () => {
     expect(activeRunRows(undefined)).toEqual(new Map());
     expect(activeRunRows(null)).toEqual(new Map());
     expect(activeRunRows({ ...run, finishedAt: 2 })).toEqual(new Map());
+  });
+
+  it("keeps only failures visible alongside finished results", () => {
+    const failure: WorkbenchRowProgress = {
+      ...run.rows[1],
+      status: "failed",
+      errorCode: "network",
+    };
+    expect(activeRunRows({ ...run, finishedAt: 2, rows: [run.rows[0], failure] })).toEqual(
+      new Map([[failure.rowId, failure]]),
+    );
   });
 
   it("keys an unfinished run's rows by row ID", () => {
@@ -331,8 +342,6 @@ describe("rowStatus and queueRowStatusText", () => {
     ["pending", { kind: "waiting" }, "Waiting"],
     ["in-flight", { kind: "placing" }, "Listing..."],
     ["done", { kind: "placed" }, "Placed"],
-    ["failed", { kind: "failed", error: "Limit reached" }, "Failed"],
-    ["blocked", { kind: "failed", error: "Limit reached" }, "Failed"],
     ["cancelled", { kind: "cancelled" }, "Cancelled"],
   ];
   it.each(runs)(
@@ -351,6 +360,22 @@ describe("rowStatus and queueRowStatusText", () => {
       expect(queueRowStatusText(expected, t)).toBe(label);
     },
   );
+
+  it.each(["failed", "blocked"] as const)("translates %s status without raw details", (status) => {
+    const progress: WorkbenchRowProgress = {
+      rowId: checking.rowId,
+      itemName: checking.itemName,
+      status,
+      error: "server detail",
+      errorCode: "rejected",
+    };
+    const runRows = new Map([[progress.rowId, progress]]);
+    const result = rowStatus({ ...checking, selected: false }, { ...ctx, runRows });
+    expect(result.kind).toBe("failed");
+    expect(queueRowStatusText(result, t)).toBe(
+      `warframe.market didn't accept the order for ${checking.itemName}.`,
+    );
+  });
 
   it("ignores progress for a different item with the same row ID", () => {
     const queued = row("r0", { itemName: "New item" });
