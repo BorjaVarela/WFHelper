@@ -212,6 +212,72 @@ describe("world state desktop notifications", () => {
     ]);
   });
 
+  it("sends a watched bounty to the webhook where native toasts are unsupported", async () => {
+    setPlatform("linux");
+    channels.routes = { native: false, webhook: true };
+    ctx.overlaySettings = {
+      ...OVERLAY_SETTINGS_DEFAULTS,
+      cycleAlertMinutesBefore: 0,
+      fissureAlerts: [],
+      bountyAlerts: [
+        {
+          id: "safe",
+          syndicateKey: "HexSyndicate",
+          jobKey: "challenge:VaniaSafeCracker",
+          missionType: "Survival",
+        },
+      ],
+    };
+    const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+    const board = (expiry: string, challenge: string) => ({
+      fissures: [],
+      bounties: [
+        {
+          syndicate: "The Hex",
+          syndicateKey: "HexSyndicate",
+          expiry,
+          jobs: [
+            {
+              type: "Survival",
+              challenge: `/Lotus/Types/Challenges/Vania/${challenge}`,
+              challengeDesc: "Crack 3 safes",
+              enemyLevels: [95, 100],
+            },
+          ],
+        },
+      ],
+    });
+    vi.spyOn(worldStateParser, "fetchAndParse")
+      .mockResolvedValueOnce(board(at(60), "VaniaHighKillHard"))
+      .mockResolvedValueOnce(board(at(210), "VaniaSafeCracker"));
+    class Unsupported {
+      static isSupported() {
+        return false;
+      }
+    }
+    const handlers = new Map<string, IpcHandler>();
+    worldStateIpc.register({
+      ipcMain: { handle: (channel: string, handler: IpcHandler) => handlers.set(channel, handler) },
+      Notification: Unsupported,
+    });
+    const handler = handlers.get(DB_GET_WORLD_STATE) as IpcHandler;
+    try {
+      await handler(makeAuthorizedEvent());
+      worldStateIpc.__test__.expireCache();
+      await handler(makeAuthorizedEvent());
+    } finally {
+      setPlatform(ORIGINAL_PLATFORM);
+    }
+
+    expect(channels.webhookSends).toEqual([
+      {
+        source: "worldState",
+        title: "Bounty Alert",
+        body: "The Hex: Survival 95-100 - Crack 3 safes",
+      },
+    ]);
+  });
+
   it("alerts a Perita rule once when Coral opens before live node names load", async () => {
     ctx.overlaySettings = {
       ...OVERLAY_SETTINGS_DEFAULTS,

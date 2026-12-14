@@ -628,8 +628,8 @@ function maybeNotifyWorldEvents(state: unknown): void {
   const prev = _worldNotificationSnapshot;
   _worldNotificationSnapshot = next;
 
-  if (!canSendNotifications()) return;
-
+  // No platform gate here: a webhook route still delivers where native toasts
+  // are unsupported, and sendDesktopNotificationRaw checks the native side.
   const stateRecord = asRecord(state) ?? {};
   const voidTrader = asRecord(stateRecord.voidTrader) ?? {};
 
