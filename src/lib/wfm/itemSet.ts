@@ -1,0 +1,136 @@
+import { formatWfmAssetUrl, titleFromSlug } from "../../../config/shared/wfm.js";
+import { invoke } from "../ipc.js";
+import { createSingleFlightMap } from "./requestPolicy.js";
+
+/** One tradable member of a warframe.market set: the set itself or a part. */
+interface ItemSetMember {
+  slug: string;
+  name: string;
+  thumb: string | null;
+  gameRef: string | null;
+  /** How many of this part one set takes; 1 for the set itself. */
+  quantityInSet: number;
+  isRoot: boolean;
+}
+
+/** What the Browse switcher draws for one set member. */
+export interface SetChip {
+  slug: string;
+  /** Short label: the part name without the words every part shares. */
+  label: string;
+  /** Full item label, for the tooltip and screen readers. */
+  fullLabel: string;
+  thumb: string | null;
+  fallbackSrc: string | null;
+  quantityInSet: number;
+  owned: number;
+  isRoot: boolean;
+}
+
+export interface ItemSet {
+  setSlug: string;
+  /** The set first, then its parts in warframe.market's order. */
+  members: ItemSetMember[];
+}
+
+/** A set never changes within a session, so members share one cached answer. */
+const setCache = new Map<string, ItemSet>();
+const notSetSlugs = new Set<string>();
+const inFlight = createSingleFlightMap<string, ItemSet | null>();
+
+function toMember(raw: unknown): ItemSetMember | null {
+  if (!raw || typeof raw !== "object") return null;
+  const item = raw as Record<string, unknown>;
+  if (typeof item.slug !== "string" || !item.slug) return null;
+  const isRoot = item.setRoot === true;
+  const quantity = item.quantityInSet;
+  if (!isRoot && (typeof quantity !== "number" || !Number.isInteger(quantity) || quantity < 1)) {
+    return null;
+  }
+  const en = (item.i18n as { en?: Record<string, unknown> } | undefined)?.en ?? {};
+  const name = typeof en.name === "string" && en.name.trim() ? en.name : titleFromSlug(item.slug);
+  return {
+    slug: item.slug,
+    name,
+    thumb: formatWfmAssetUrl(en.thumb ?? en.icon ?? null),
+    gameRef: typeof item.gameRef === "string" && item.gameRef ? item.gameRef : null,
+    quantityInSet: isRoot ? 1 : (quantity as number),
+    isRoot,
+  };
+}
+
+/** The v2 `/items/{slug}/set` body as a set, or null when it is not a usable one. */
+export function parseItemSet(body: unknown, requestedSlug: string): ItemSet | null {
+  const items = (body as { data?: { items?: unknown } } | null)?.data?.items;
+  if (!Array.isArray(items)) return null;
+  const members: ItemSetMember[] = [];
+  for (const raw of items) {
+    const member = toMember(raw);
+    if (!member) return null;
+    members.push(member);
+  }
+  const roots = members.filter((member) => member.isRoot);
+  const parts = members.filter((member) => !member.isRoot);
+  // A lone item answers with itself; only a set with a root and 2+ parts is worth a switcher.
+  if (roots.length !== 1 || parts.length < 2) return null;
+  if (!members.some((member) => member.slug === requestedSlug)) return null;
+  return { setSlug: roots[0].slug, members: [roots[0], ...parts] };
+}
+
+/** Synchronous read, so switching between members of a known set never flickers. */
+export function getCachedItemSet(slug: string): ItemSet | null {
+  return setCache.get(slug) ?? null;
+}
+
+/** The set `slug` belongs to, or null when it is in none or warframe.market is unreachable. */
+export function fetchItemSet(slug: string): Promise<ItemSet | null> {
+  const cached = setCache.get(slug);
+  if (cached) return Promise.resolve(cached);
+  if (notSetSlugs.has(slug)) return Promise.resolve(null);
+  return inFlight.run(slug, async () => {
+    let response;
+    try {
+      response = await invoke("wfmPublicGet", { lookup: "set", slug });
+    } catch {
+      return null;
+    }
+    if (response.status === null || response.status === 429 || response.status >= 500) {
+      return null;
+    }
+    const set =
+      response.status >= 200 && response.status < 300 ? parseItemSet(response.body, slug) : null;
+    if (!set) {
+      // 404 and lone items are stable answers; only network trouble is worth a retry.
+      notSetSlugs.add(slug);
+      return null;
+    }
+    for (const member of set.members) setCache.set(member.slug, set);
+    return set;
+  });
+}
+
+/** Test seam. */
+export function clearItemSetCache(): void {
+  setCache.clear();
+  notSetSlugs.clear();
+}
+
+/**
+ * Part labels without the words every part shares: "Banshee Prime Neuroptics
+ * Blueprint" becomes "Neuroptics Blueprint". Labels keep their full text when
+ * stripping would leave one empty, so a part named after the set stays readable.
+ */
+export function shortPartLabels(labels: string[]): string[] {
+  if (labels.length < 2) return labels;
+  const words = labels.map((label) => label.trim().split(/\s+/));
+  let shared = 0;
+  const shortest = Math.min(...words.map((parts) => parts.length));
+  while (
+    shared < shortest &&
+    words.every((parts) => parts[shared].toLowerCase() === words[0][shared].toLowerCase())
+  ) {
+    shared += 1;
+  }
+  if (shared === 0 || words.some((parts) => parts.length <= shared)) return labels;
+  return words.map((parts) => parts.slice(shared).join(" "));
+}
