@@ -10,6 +10,7 @@ import {
 } from "./itemClassification.js";
 import { FULL_SET_OVERRIDES, getFullSetOverride } from "./fullSetOverrides.js";
 import { isCraftingResource } from "./partConsumers.js";
+import { gameRefKey } from "../marketNaming.js";
 
 // Set rows are synthesized, so they key off the root uniqueName plus a marker
 // that cannot collide with a real DE path.
@@ -25,18 +26,21 @@ export function setRootOf(internalName: string): string {
 /**
  * Complete spare sets of a set root, from the synthesized full-set row. The
  * assembled item shares the root's gameRef but is not a set, so it never counts.
+ * warframe.market does not keep DE's casing, so references compare by key, and
+ * the set name still matches when the references disagree.
  */
 export function ownedFullSets(
   root: { gameRef: string | null; name: string },
   parsed: ParsedItem[],
 ): number {
+  const refKey = root.gameRef ? gameRefKey(root.gameRef) : null;
   const nameKey = root.name.toLowerCase();
   let best = 0;
   for (const row of parsed) {
     if (row.inventoryGroup !== "full_sets" || !row.internalName.endsWith(FULL_SET_SUFFIX)) continue;
-    const matches = root.gameRef
-      ? setRootOf(row.internalName) === root.gameRef
-      : row.name.toLowerCase() === nameKey;
+    const matches =
+      (refKey !== null && gameRefKey(setRootOf(row.internalName)) === refKey) ||
+      row.name.toLowerCase() === nameKey;
     if (matches) best = Math.max(best, row.amount ?? 0);
   }
   return best;

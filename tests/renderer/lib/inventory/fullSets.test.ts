@@ -87,6 +87,18 @@ describe("ownedFullSets", () => {
     expect(ownedFullSets(root, [assembled, ...rows])).toBe(2);
   });
 
+  it("matches a market reference whose casing differs from DE's", () => {
+    const rows = buildFullSetItems(
+      db,
+      new Map([
+        [LINK, 2],
+        [BLUEPRINT, 1],
+      ]),
+    );
+
+    expect(ownedFullSets({ gameRef: ROOT.toLowerCase(), name: "Other Name" }, rows)).toBe(1);
+  });
+
   it("falls back to the set name when the root has no gameRef", () => {
     const rows = buildFullSetItems(
       db,
