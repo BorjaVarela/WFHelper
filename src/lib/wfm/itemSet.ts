@@ -1,4 +1,4 @@
-import { formatWfmAssetUrl, titleFromSlug } from "../../../config/shared/wfm.js";
+import { formatWfmAssetUrl, isWfmSlug, titleFromSlug } from "../../../config/shared/wfm.js";
 import { invoke } from "../ipc.js";
 import { createSingleFlightMap } from "./requestPolicy.js";
 
@@ -41,7 +41,8 @@ const inFlight = createSingleFlightMap<string, ItemSet | null>();
 function toMember(raw: unknown): ItemSetMember | null {
   if (!raw || typeof raw !== "object") return null;
   const item = raw as Record<string, unknown>;
-  if (typeof item.slug !== "string" || !item.slug) return null;
+  // A slug Browse cannot load would fail its order fetch, whose recovery clears every book.
+  if (typeof item.slug !== "string" || !isWfmSlug(item.slug)) return null;
   const isRoot = item.setRoot === true;
   const quantity = item.quantityInSet;
   if (!isRoot && (typeof quantity !== "number" || !Number.isInteger(quantity) || quantity < 1)) {
@@ -143,14 +144,18 @@ export function settledItemSet(
 }
 
 /**
- * warframe.market's slug for an English item name, for a saved name the catalog
- * no longer lists: "Banshee Prime Chassis Blueprint" -> "banshee_prime_chassis_blueprint".
+ * Slugs warframe.market may use for an English item name, for a saved name the
+ * catalog no longer lists. It spells "&" as "and" ("Silva & Aegis Prime Set" ->
+ * "silva_and_aegis_prime_set"), so that spelling comes first.
  */
-export function slugFromItemName(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
+export function slugCandidatesFromItemName(name: string): string[] {
+  const slug = (value: string) =>
+    value
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+  const candidates = [slug(name.replace(/\s*&\s*/g, " and ")), slug(name)];
+  return [...new Set(candidates)].filter((candidate) => isWfmSlug(candidate));
 }
 
 /** Whole sets the owned parts make up: the scarcest part, per the copies a set takes. */

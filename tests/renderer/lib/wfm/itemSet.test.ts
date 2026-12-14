@@ -9,7 +9,7 @@ import {
   setsFromParts,
   settledItemSet,
   shortPartLabels,
-  slugFromItemName,
+  slugCandidatesFromItemName,
 } from "../../../../src/lib/wfm/itemSet.js";
 
 function member(slug: string, name: string, quantityInSet?: number, setRoot = false) {
@@ -94,6 +94,11 @@ describe("parseItemSet", () => {
     expect(parseItemSet({ data: { items: repeatedPart } }, "bo_prime_set")).toEqual(malformed);
     expect(parseItemSet({ data: { items: rootAsPart } }, "bo_prime_set")).toEqual(malformed);
     expect(parseItemSet({ data: null }, "bo_prime_set")).toEqual(malformed);
+    // A sibling slug Browse cannot load is as untrustworthy as a missing one.
+    for (const slug of [" ", "Bo Prime Handle", "bo prime handle"]) {
+      const items = [...BO_PRIME.data.items, member(slug, "Odd", 1)];
+      expect(parseItemSet({ data: { items } }, "bo_prime_set")).toEqual(malformed);
+    }
     expect(parseItemSet(null, "bo_prime_set")).toEqual(malformed);
   });
 });
@@ -274,12 +279,26 @@ describe("setsFromParts", () => {
   });
 });
 
-describe("slugFromItemName", () => {
+describe("slugCandidatesFromItemName", () => {
   it("spells a name the way warframe.market slugs it", () => {
-    expect(slugFromItemName("Banshee Prime Chassis Blueprint")).toBe(
+    expect(slugCandidatesFromItemName("Banshee Prime Chassis Blueprint")).toEqual([
       "banshee_prime_chassis_blueprint",
-    );
-    expect(slugFromItemName("  Chuggin' Along Sixpack ")).toBe("chuggin_along_sixpack");
+    ]);
+    expect(slugCandidatesFromItemName("  Chuggin' Along Sixpack ")).toEqual([
+      "chuggin_along_sixpack",
+    ]);
+  });
+
+  it('tries the "and" spelling of an ampersand first', () => {
+    expect(slugCandidatesFromItemName("Silva & Aegis Prime Set")).toEqual([
+      "silva_and_aegis_prime_set",
+      "silva_aegis_prime_set",
+    ]);
+  });
+
+  it("offers nothing for a name with no letters or digits", () => {
+    expect(slugCandidatesFromItemName("  &  ")).toEqual(["and"]);
+    expect(slugCandidatesFromItemName("!!!")).toEqual([]);
   });
 });
 
