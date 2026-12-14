@@ -174,6 +174,7 @@ describe("world state desktop notifications", () => {
     worldStateIpc.__test__.setDesktopNotificationSender((title, body) => {
       sent.push({ title, body });
     });
+    const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
     const board = (expiry: string, challenge: string) => ({
       fissures: [],
       bounties: [
@@ -194,11 +195,11 @@ describe("world state desktop notifications", () => {
     });
     vi.spyOn(worldStateParser, "fetchAndParse")
       // Up at startup: primes only, so opening the app does not ring.
-      .mockResolvedValueOnce(board("2026-04-29T10:00:00.000Z", "VaniaSafeCracker"))
-      .mockResolvedValueOnce(board("2026-04-29T12:30:00.000Z", "VaniaHighKillHard"))
-      .mockResolvedValueOnce(board("2026-04-29T15:00:00.000Z", "VaniaSafeCrackerHard"))
+      .mockResolvedValueOnce(board(at(60), "VaniaSafeCracker"))
+      .mockResolvedValueOnce(board(at(210), "VaniaHighKillHard"))
+      .mockResolvedValueOnce(board(at(360), "VaniaSafeCrackerHard"))
       // The same rotation polled again rings nothing new.
-      .mockResolvedValueOnce(board("2026-04-29T15:00:00.000Z", "VaniaSafeCrackerHard"));
+      .mockResolvedValueOnce(board(at(360), "VaniaSafeCrackerHard"));
 
     const handler = registerWorldStateHandler();
     for (let poll = 0; poll < 4; poll++) {

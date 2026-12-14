@@ -9,6 +9,19 @@ export interface BountyAlert {
   /** English mission and challenge text at the time it was saved, for the list. */
   missionType: string;
   challengeDesc?: string;
+  /** Free-roam bounties: the job path, so the list names it as the board does. */
+  jobType?: string;
+}
+
+/** One bell press, applied by main to the saved list, so a window holding an
+ *  older copy of the list cannot drop watches made elsewhere. */
+export interface BountyAlertChange {
+  watch: boolean;
+  syndicateKey: string;
+  jobKey: string;
+  missionType?: string;
+  challengeDesc?: string;
+  jobType?: string;
 }
 
 export interface BountyJobLike {
@@ -80,6 +93,7 @@ interface BountyAlertHit {
   syndicate: string;
   missionType: string;
   challengeDesc?: string;
+  jobType?: string;
   enemyLevels: [number, number];
 }
 
@@ -97,21 +111,35 @@ function levels(value: unknown): [number, number] {
   return [Number(value[0]) || 0, Number(value[1]) || 0];
 }
 
+/** What main remembers between polls: which boards it has seen at least once,
+ *  and every bounty already shown, until its rotation ends. */
+export interface BountyAlertMemory {
+  primed: Set<string>;
+  seen: Map<string, number>;
+}
+
+export function createBountyAlertMemory(): BountyAlertMemory {
+  return { primed: new Set(), seen: new Map() };
+}
+
 /**
  * Bounties a rule watches that this poll shows for the first time.
  *
- * `seen` holds every bounty already shown this session, keyed by board,
- * rotation and identity, and is updated in place. A poll that drops a board
- * and a later one that brings it back do not ring twice for one rotation, and
- * the first poll only primes it, so starting the app never rings for what is
- * already up.
+ * A board's first valid appearance only primes it: starting the app, or a
+ * board's source coming back after an outage, never rings for what is already
+ * up. A board without a future expiry is skipped, since its rotation cannot be
+ * told apart from the next one. Each bounty rings once per rotation, however
+ * often its board drops out and comes back.
  */
 export function collectBountyAlertHits(
   bounties: unknown,
   alerts: readonly BountyAlert[],
-  seen: Set<string>,
-  prime: boolean,
+  memory: BountyAlertMemory,
+  nowMs: number,
 ): BountyAlertHit[] {
+  for (const [key, expiresAt] of memory.seen) {
+    if (expiresAt <= nowMs) memory.seen.delete(key);
+  }
   const hits: BountyAlertHit[] = [];
   if (!Array.isArray(bounties)) return hits;
   for (const raw of bounties) {
@@ -119,22 +147,27 @@ export function collectBountyAlertHits(
     const group = raw as BountyGroupLike;
     const syndicateKey = canonicalSyndicateKey(text(group.syndicateKey) || text(group.syndicate));
     if (!syndicateKey || !Array.isArray(group.jobs)) continue;
-    const rotation = text(group.expiry);
+    const expiresAt = Date.parse(text(group.expiry));
+    if (!Number.isFinite(expiresAt) || expiresAt <= nowMs) continue;
+    const priming = !memory.primed.has(syndicateKey);
+    memory.primed.add(syndicateKey);
     for (const rawJob of group.jobs) {
       if (!rawJob || typeof rawJob !== "object") continue;
       const job = rawJob as BountyJobLike;
       const jobKey = bountyJobKey(job);
       if (!jobKey) continue;
-      const seenKey = `${syndicateKey}|${rotation}|${jobKey}`;
-      if (seen.has(seenKey)) continue;
-      seen.add(seenKey);
-      if (prime) continue;
+      const seenKey = `${syndicateKey}|${expiresAt}|${jobKey}`;
+      if (memory.seen.has(seenKey)) continue;
+      memory.seen.set(seenKey, expiresAt);
+      if (priming) continue;
       if (!alerts.some((alert) => bountyAlertMatches(alert, syndicateKey, jobKey))) continue;
       const challengeDesc = text(job.challengeDesc);
+      const jobType = text(job.jobType);
       hits.push({
         syndicate: text(group.syndicate) || syndicateKey,
         missionType: text(job.type) || "Bounty",
         ...(challengeDesc ? { challengeDesc } : {}),
+        ...(jobType ? { jobType } : {}),
         enemyLevels: levels(job.enemyLevels),
       });
     }
@@ -142,11 +175,44 @@ export function collectBountyAlertHits(
   return hits;
 }
 
-export function formatBountyAlertBody(hit: BountyAlertHit): string {
+/** `jobTitle` names a free-roam job by its path, as the board does; without one
+ *  the body falls back to the short mission label. */
+export function formatBountyAlertBody(
+  hit: BountyAlertHit,
+  jobTitle: (jobType: string) => string | null = () => null,
+): string {
   const [lo, hi] = hit.enemyLevels;
   const range = lo || hi ? ` ${lo}-${hi}` : "";
   const desc = hit.challengeDesc ? ` - ${hit.challengeDesc}` : "";
-  return `${hit.syndicate}: ${hit.missionType}${range}${desc}`;
+  const mission = (hit.jobType && jobTitle(hit.jobType)) || hit.missionType;
+  return `${hit.syndicate}: ${mission}${range}${desc}`;
+}
+
+/** The saved list after one bell press; pressing twice for the same state is a no-op. */
+export function applyBountyAlertChange(
+  alerts: readonly BountyAlert[],
+  change: unknown,
+): BountyAlert[] {
+  if (!change || typeof change !== "object") return [...alerts];
+  const c = change as Record<string, unknown>;
+  const syndicateKey = text(c.syndicateKey);
+  const jobKey = text(c.jobKey);
+  if (!syndicateKey || !jobKey || typeof c.watch !== "boolean") return [...alerts];
+  if (!c.watch) return alerts.filter((alert) => !bountyAlertMatches(alert, syndicateKey, jobKey));
+  if (alerts.some((alert) => bountyAlertMatches(alert, syndicateKey, jobKey))) return [...alerts];
+  const challengeDesc = text(c.challengeDesc);
+  const jobType = text(c.jobType);
+  return [
+    ...alerts,
+    {
+      id: Math.random().toString(36).slice(2, 10),
+      syndicateKey: canonicalSyndicateKey(syndicateKey),
+      jobKey,
+      missionType: text(c.missionType) || "Bounty",
+      ...(challengeDesc ? { challengeDesc } : {}),
+      ...(jobType ? { jobType } : {}),
+    },
+  ];
 }
 
 /** Saved rules are user data from disk: keep the well-formed ones, one per bounty. */
@@ -164,12 +230,14 @@ export function normaliseBountyAlerts(value: unknown): BountyAlert[] {
     if (keys.has(dedupe)) continue;
     keys.add(dedupe);
     const challengeDesc = text(r.challengeDesc);
+    const jobType = text(r.jobType);
     out.push({
       id: text(r.id) || Math.random().toString(36).slice(2, 10),
       syndicateKey,
       jobKey,
       missionType: text(r.missionType) || "Bounty",
       ...(challengeDesc ? { challengeDesc } : {}),
+      ...(jobType ? { jobType } : {}),
     });
   }
   return out;
