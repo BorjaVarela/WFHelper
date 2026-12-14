@@ -83,6 +83,7 @@ import type { WarframeWatcherStatus } from "../../config/shared/warframeWatcher.
 
 export type { HelperStatus } from "../../config/shared/apiHelperTypes.js";
 export type { InventorySource } from "../../config/shared/inventorySource.js";
+export type { BountyAlert } from "../../config/shared/bountyAlerts.js";
 export type {
   FissureAlert,
   OverlaySettings,

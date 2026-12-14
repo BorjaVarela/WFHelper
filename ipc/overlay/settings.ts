@@ -6,6 +6,7 @@ import { normalizeRewardOverlayLayout } from "../../config/shared/rewardOverlayL
 import { normalizeWfmAwayIdleMinutes, normalizeWfmHoldMinutes } from "../../config/shared/wfm";
 import { asRecord } from "../../config/shared/objectValidation";
 import { migrateFissureRuleMission } from "../../config/shared/missionTypes";
+import { normaliseBountyAlerts } from "../../config/shared/bountyAlerts";
 import {
   isScalableOverlayWindow,
   LEGACY_INTERACTION_HOTKEY,
@@ -238,6 +239,7 @@ export function createOverlaySettingsController(options: OverlaySettingsControll
         ),
       ),
       fissureAlerts: normalizeFissureAlerts(candidate.fissureAlerts, defaults.fissureAlerts),
+      bountyAlerts: normaliseBountyAlerts(candidate.bountyAlerts ?? defaults.bountyAlerts),
       notificationSoundEnabled: booleanSetting("notificationSoundEnabled"),
       notificationSoundVolume: normalizeNotificationVolume(
         candidate.notificationSoundVolume ?? defaults.notificationSoundVolume,

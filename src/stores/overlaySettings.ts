@@ -8,6 +8,7 @@ export const OVERLAY_DEFAULTS: OverlaySettings = {
   ...OVERLAY_SETTINGS_DEFAULTS,
   cycleAlerts: { ...OVERLAY_SETTINGS_DEFAULTS.cycleAlerts },
   fissureAlerts: [...OVERLAY_SETTINGS_DEFAULTS.fissureAlerts],
+  bountyAlerts: [...OVERLAY_SETTINGS_DEFAULTS.bountyAlerts],
   overlayWindowBounds: { ...OVERLAY_SETTINGS_DEFAULTS.overlayWindowBounds },
 };
 
