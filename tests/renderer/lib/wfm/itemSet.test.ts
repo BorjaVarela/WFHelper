@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   resetItemSetCacheForTest,
   fetchItemSet,
+  findCachedSetMember,
   getCachedItemSet,
   parseItemSet,
   shortPartLabels,
@@ -31,9 +32,13 @@ const BO_PRIME = {
   },
 };
 
+function setOf(answer: ReturnType<typeof parseItemSet>) {
+  return answer.kind === "set" ? answer.set : null;
+}
+
 describe("parseItemSet", () => {
   it("puts the set first and keeps each part's quantity", () => {
-    const set = parseItemSet(BO_PRIME, "bo_prime_handle");
+    const set = setOf(parseItemSet(BO_PRIME, "bo_prime_handle"));
 
     expect(set?.setSlug).toBe("bo_prime_set");
     expect(set?.members.map((entry) => [entry.slug, entry.quantityInSet, entry.isRoot])).toEqual([
@@ -49,25 +54,32 @@ describe("parseItemSet", () => {
   it("finds the root wherever warframe.market lists it", () => {
     const items = [...BO_PRIME.data.items.slice(1), BO_PRIME.data.items[0]];
 
-    expect(parseItemSet({ data: { items } }, "bo_prime_set")?.members[0].slug).toBe("bo_prime_set");
+    expect(setOf(parseItemSet({ data: { items } }, "bo_prime_set"))?.members[0].slug).toBe(
+      "bo_prime_set",
+    );
   });
 
-  it("rejects a lone item, a missing root and a set the slug is not in", () => {
-    expect(parseItemSet({ data: { items: [member("forma_blueprint", "Forma", 1)] } }, "x")).toBe(
-      null,
-    );
-    expect(parseItemSet({ data: { items: BO_PRIME.data.items.slice(1) } }, "bo_prime_handle")).toBe(
-      null,
-    );
-    expect(parseItemSet(BO_PRIME, "ash_prime_set")).toBe(null);
+  it("calls a lone item or a rootless list no set", () => {
+    const forma = { data: { items: [member("forma_blueprint", "Forma", 1)] } };
+
+    expect(parseItemSet(forma, "forma_blueprint")).toEqual({ kind: "not-set" });
+    expect(
+      parseItemSet({ data: { items: BO_PRIME.data.items.slice(1) } }, "bo_prime_handle"),
+    ).toEqual({ kind: "not-set" });
   });
 
-  it("rejects a malformed part rather than guessing its quantity", () => {
-    const items = [...BO_PRIME.data.items.slice(0, 3), member("bo_prime_ornament", "Ornament")];
+  it("does not trust a body the slug is missing from, a bad part or a repeated slug", () => {
+    const badPart = [...BO_PRIME.data.items.slice(0, 3), member("bo_prime_ornament", "Ornament")];
+    const repeatedPart = [...BO_PRIME.data.items, member("bo_prime_handle", "Bo Prime Handle", 1)];
+    const rootAsPart = [...BO_PRIME.data.items, member("bo_prime_set", "Bo Prime Set", 1)];
+    const malformed = { kind: "malformed" };
 
-    expect(parseItemSet({ data: { items } }, "bo_prime_set")).toBe(null);
-    expect(parseItemSet({ data: null }, "bo_prime_set")).toBe(null);
-    expect(parseItemSet(null, "bo_prime_set")).toBe(null);
+    expect(parseItemSet(BO_PRIME, "ash_prime_set")).toEqual(malformed);
+    expect(parseItemSet({ data: { items: badPart } }, "bo_prime_set")).toEqual(malformed);
+    expect(parseItemSet({ data: { items: repeatedPart } }, "bo_prime_set")).toEqual(malformed);
+    expect(parseItemSet({ data: { items: rootAsPart } }, "bo_prime_set")).toEqual(malformed);
+    expect(parseItemSet({ data: null }, "bo_prime_set")).toEqual(malformed);
+    expect(parseItemSet(null, "bo_prime_set")).toEqual(malformed);
   });
 });
 
@@ -102,6 +114,39 @@ describe("fetchItemSet", () => {
     await expect(fetchItemSet("forma_blueprint")).resolves.toBe(null);
     await expect(fetchItemSet("forma_blueprint")).resolves.toBe(null);
     expect(wfmPublicGet).toHaveBeenCalledTimes(1);
+  });
+
+  it("remembers a well-formed lone item", async () => {
+    wfmPublicGet.mockResolvedValue({
+      status: 200,
+      body: { data: { items: [member("forma_blueprint", "Forma", 1)] } },
+    });
+
+    await expect(fetchItemSet("forma_blueprint")).resolves.toBe(null);
+    await expect(fetchItemSet("forma_blueprint")).resolves.toBe(null);
+    expect(wfmPublicGet).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again after a block or a garbled body", async () => {
+    wfmPublicGet
+      .mockResolvedValueOnce({ status: 403, body: "<html>blocked</html>" })
+      .mockResolvedValueOnce({ status: 200, body: { data: { items: "nope" } } })
+      .mockResolvedValueOnce({ status: 200, body: BO_PRIME });
+
+    await expect(fetchItemSet("bo_prime_set")).resolves.toBe(null);
+    await expect(fetchItemSet("bo_prime_set")).resolves.toBe(null);
+    await expect(fetchItemSet("bo_prime_set")).resolves.not.toBe(null);
+    expect(wfmPublicGet).toHaveBeenCalledTimes(3);
+  });
+
+  it("finds a member of a set seen earlier by its name", async () => {
+    wfmPublicGet.mockResolvedValue({ status: 200, body: BO_PRIME });
+    expect(findCachedSetMember("bo prime ornament")).toBe(null);
+
+    await fetchItemSet("bo_prime_set");
+
+    expect(findCachedSetMember("bo prime ornament")?.slug).toBe("bo_prime_ornament");
+    expect(findCachedSetMember("ash prime set")).toBe(null);
   });
 
   it("asks again after warframe.market fails to answer", async () => {

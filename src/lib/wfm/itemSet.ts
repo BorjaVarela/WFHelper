@@ -59,27 +59,48 @@ function toMember(raw: unknown): ItemSetMember | null {
   };
 }
 
-/** The v2 `/items/{slug}/set` body as a set, or null when it is not a usable one. */
-export function parseItemSet(body: unknown, requestedSlug: string): ItemSet | null {
+/**
+ * What a v2 set body says. `not-set` is a well-formed answer for an item in no
+ * set (a lone item, or no root); `malformed` is anything that cannot be trusted
+ * and so is never remembered.
+ */
+type ItemSetAnswer =
+  | { kind: "set"; set: ItemSet }
+  | { kind: "not-set" }
+  | { kind: "malformed" };
+
+export function parseItemSet(body: unknown, requestedSlug: string): ItemSetAnswer {
   const items = (body as { data?: { items?: unknown } } | null)?.data?.items;
-  if (!Array.isArray(items)) return null;
+  if (!Array.isArray(items)) return { kind: "malformed" };
   const members: ItemSetMember[] = [];
+  const seen = new Set<string>();
   for (const raw of items) {
     const member = toMember(raw);
-    if (!member) return null;
+    // A repeated slug would also break the switcher's keyed list.
+    if (!member || seen.has(member.slug)) return { kind: "malformed" };
+    seen.add(member.slug);
     members.push(member);
   }
+  if (!seen.has(requestedSlug)) return { kind: "malformed" };
   const roots = members.filter((member) => member.isRoot);
   const parts = members.filter((member) => !member.isRoot);
   // A lone item answers with itself; only a set with a root and 2+ parts is worth a switcher.
-  if (roots.length !== 1 || parts.length < 2) return null;
-  if (!members.some((member) => member.slug === requestedSlug)) return null;
-  return { setSlug: roots[0].slug, members: [roots[0], ...parts] };
+  if (roots.length !== 1 || parts.length < 2) return { kind: "not-set" };
+  return { kind: "set", set: { setSlug: roots[0].slug, members: [roots[0], ...parts] } };
 }
 
 /** Synchronous read, so switching between members of a known set never flickers. */
 export function getCachedItemSet(slug: string): ItemSet | null {
   return setCache.get(slug) ?? null;
+}
+
+/** A member of any set seen this session, by its lowercased English name. */
+export function findCachedSetMember(nameKey: string): ItemSetMember | null {
+  for (const set of setCache.values()) {
+    const member = set.members.find((entry) => entry.name.toLowerCase() === nameKey);
+    if (member) return member;
+  }
+  return null;
 }
 
 /** The set `slug` belongs to, or null when it is in none or warframe.market is unreachable. */
@@ -94,18 +115,18 @@ export function fetchItemSet(slug: string): Promise<ItemSet | null> {
     } catch {
       return null;
     }
-    if (response.status === null || response.status === 429 || response.status >= 500) {
-      return null;
-    }
-    const set =
-      response.status >= 200 && response.status < 300 ? parseItemSet(response.body, slug) : null;
-    if (!set) {
-      // 404 and lone items are stable answers; only network trouble is worth a retry.
+    // Only a 404 or a well-formed answer is final; a block, a rate limit or a
+    // garbled body leaves the next pick free to ask again.
+    if (response.status === 404) {
       notSetSlugs.add(slug);
       return null;
     }
-    for (const member of set.members) setCache.set(member.slug, set);
-    return set;
+    if (response.status === null || response.status < 200 || response.status >= 300) return null;
+    const answer = parseItemSet(response.body, slug);
+    if (answer.kind === "not-set") notSetSlugs.add(slug);
+    if (answer.kind !== "set") return null;
+    for (const member of answer.set.members) setCache.set(member.slug, answer.set);
+    return answer.set;
   });
 }
 
