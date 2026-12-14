@@ -14,6 +14,7 @@
   import { orderModalState } from "../../stores/market.js";
   import { addSavedSearch, removeSavedSearch, savedSearches } from "../../stores/savedSearches.js";
   import { buildParsedItemFromDb } from "../../lib/parsedItemFromDb.js";
+  import { ownedFullSets } from "../../lib/inventory/fullSets.js";
   import { CREDITS_ICON_URL } from "../../lib/assetUrls.js";
   import { invoke, send } from "../../lib/ipc.js";
   import { isIpcError } from "../../lib/ipcGuards.js";
@@ -28,6 +29,7 @@
   import { ayatanEndoInfo, ayatanOrderWhisper } from "../../lib/wfm/ayatanListings.js";
   import {
     fetchItemSet,
+    findCachedSetMember,
     getCachedItemSet,
     shortPartLabels,
     type ItemSet,
@@ -109,7 +111,19 @@
   }
 
   function applySaved(name: string): void {
-    const item = catalog.find((entry) => entry.name.toLowerCase() === name.toLowerCase());
+    const key = name.toLowerCase();
+    const member = findCachedSetMember(key);
+    const item =
+      catalog.find((entry) => entry.name.toLowerCase() === key) ??
+      (member
+        ? {
+            name: member.name,
+            slug: member.slug,
+            thumb: member.thumb,
+            gameRef: member.gameRef,
+            maxRank: null,
+          }
+        : null);
     if (item) pick(item);
     else query = name;
   }
@@ -278,7 +292,7 @@
         thumb: item.thumb ?? member.thumb,
         fallbackSrc: item.gameRef ? (db[item.gameRef]?.imageUrl ?? null) : null,
         quantityInSet: member.quantityInSet,
-        owned: computeOwned(item, parsed).total,
+        owned: computeOwned(item, parsed, member.isRoot).total,
         isRoot: member.isRoot,
       };
     });
@@ -420,7 +434,12 @@
   ): string {
     return itemLabel(entry.gameRef ? (db[entry.gameRef] ?? entry) : entry);
   }
-  $: owned = computeOwned(selected, $parsedItems);
+  // warframe.market names every set root `*_set`, which holds until the set itself loads.
+  $: owned = computeOwned(
+    selected,
+    $parsedItems,
+    itemSet ? itemSet.setSlug === selected?.slug : (selected?.slug.endsWith("_set") ?? false),
+  );
 
   interface OwnedInfo {
     total: number;
@@ -428,8 +447,13 @@
   }
 
   // Mods/arcanes come as one parsed entry per rank.
-  function computeOwned(item: BrowseItem | null, parsed: ParsedItem[]): OwnedInfo {
+  function computeOwned(
+    item: BrowseItem | null,
+    parsed: ParsedItem[],
+    isSetRoot = false,
+  ): OwnedInfo {
     if (!item) return { total: 0, ranks: [] };
+    if (isSetRoot) return { total: ownedFullSets(item, parsed), ranks: [] };
     const nameKey = item.name.toLowerCase();
     const matches = parsed.filter(
       (row) =>
