@@ -30,7 +30,10 @@
   import {
     fetchItemSet,
     findCachedSetMember,
+    setsFromParts,
     getCachedItemSet,
+    settledItemSet,
+    slugFromItemName,
     shortPartLabels,
     type ItemSet,
     type SetChip,
@@ -124,8 +127,30 @@
             maxRank: null,
           }
         : null);
-    if (item) pick(item);
-    else query = name;
+    if (item) {
+      pick(item);
+      return;
+    }
+    query = name;
+    void openSavedSetMember(name);
+  }
+
+  // A saved part the catalog lacks, after a restart emptied the set cache: its
+  // set answers for it under the slug warframe.market derives from the name.
+  async function openSavedSetMember(name: string): Promise<void> {
+    const key = name.toLowerCase();
+    const before = selected;
+    await fetchItemSet(slugFromItemName(name));
+    const member = findCachedSetMember(key);
+    // Only if nothing else was picked or typed meanwhile.
+    if (!member || selected !== before || query !== name) return;
+    pick({
+      name: member.name,
+      slug: member.slug,
+      thumb: member.thumb,
+      gameRef: member.gameRef,
+      maxRank: null,
+    });
   }
 
   $: catalog = buildCatalog($wfmItems);
@@ -243,7 +268,7 @@
 
   async function loadItemSet(slug: string): Promise<void> {
     const set = await fetchItemSet(slug);
-    if (selected?.slug === slug) itemSet = set;
+    itemSet = settledItemSet(selected?.slug ?? null, slug, set, itemSet);
   }
 
   $: catalogBySlug = new Map(catalog.map((entry) => [entry.slug, entry]));
@@ -283,7 +308,7 @@
     );
     const labels = items.map((item) => catalogLabel(item, db));
     const partLabels = shortPartLabels(labels.slice(1));
-    return set.members.map((member, index) => {
+    const chips = set.members.map((member, index): SetChip => {
       const item = items[index];
       return {
         slug: member.slug,
@@ -292,10 +317,14 @@
         thumb: item.thumb ?? member.thumb,
         fallbackSrc: item.gameRef ? (db[item.gameRef]?.imageUrl ?? null) : null,
         quantityInSet: member.quantityInSet,
-        owned: computeOwned(item, parsed, member.isRoot).total,
+        owned: member.isRoot ? 0 : computeOwned(item, parsed).total,
         isRoot: member.isRoot,
       };
     });
+    // The set count comes from the very parts the row shows, so it never claims
+    // a set whose tradable part is missing (a crafted chassis is not a blueprint).
+    chips[0].owned = setsFromParts(chips.slice(1));
+    return chips;
   }
 
   function toggleAyatan(): void {
@@ -434,12 +463,16 @@
   ): string {
     return itemLabel(entry.gameRef ? (db[entry.gameRef] ?? entry) : entry);
   }
-  // warframe.market names every set root `*_set`, which holds until the set itself loads.
-  $: owned = computeOwned(
-    selected,
-    $parsedItems,
-    itemSet ? itemSet.setSlug === selected?.slug : (selected?.slug.endsWith("_set") ?? false),
-  );
+  // A loaded set agrees with its row; until then warframe.market's `*_set` naming
+  // marks a root, counted from the inventory's own full-set rows.
+  $: owned =
+    itemSet && selected?.slug === itemSet.setSlug && setChips.length > 0
+      ? { total: setChips[0].owned, ranks: [] }
+      : computeOwned(
+          selected,
+          $parsedItems,
+          !itemSet && (selected?.slug.endsWith("_set") ?? false),
+        );
 
   interface OwnedInfo {
     total: number;
