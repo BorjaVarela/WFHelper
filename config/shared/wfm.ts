@@ -40,7 +40,7 @@ export const WFM_HEADERS: Readonly<Record<string, string>> = Object.freeze({
 
 /** Public reads the renderer asks main to make, so every WFM call from this IP
  *  shares the main-process rate budget. */
-export type WfmPublicLookup = "orders" | "item" | "statistics";
+export type WfmPublicLookup = "orders" | "item" | "set" | "statistics";
 
 export interface WfmPublicGetRequest {
   lookup: WfmPublicLookup;

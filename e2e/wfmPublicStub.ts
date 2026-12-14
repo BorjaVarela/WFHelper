@@ -10,6 +10,8 @@ export interface WfmPublicFixture {
   orders?: unknown[] | Record<string, unknown[]>;
   /** The v2 item `data`. */
   item?: unknown;
+  /** The v2 set `data` ({ id, items }) for every slug; a slug outside it answers 404. */
+  set?: { items: Array<{ slug: string }> } & Record<string, unknown>;
   /** The whole v1 statistics body. */
   statistics?: unknown;
   /** Orders read as unanswered, the way main reports a failed request. */
@@ -53,11 +55,18 @@ export async function stubWfmPublicGet(
         if (lookup === "item" && current.item !== undefined) {
           return { status: 200, body: { data: current.item } };
         }
+        if (lookup === "set" && current.set !== undefined) {
+          const member = current.set.items.some((entry) => entry.slug === slug);
+          return member
+            ? { status: 200, body: { data: current.set } }
+            : { status: 404, body: null };
+        }
         if (lookup === "statistics" && current.statistics !== undefined) {
           return { status: 200, body: current.statistics };
         }
         if (lookup === "orders") return client.requestPublicGet("v2", `/orders/item/${slug}`);
         if (lookup === "item") return client.requestPublicGet("v2", `/items/${slug}`);
+        if (lookup === "set") return client.requestPublicGet("v2", `/items/${slug}/set`);
         return client.requestPublicGet("v1", `/items/${slug}/statistics`);
       });
     },

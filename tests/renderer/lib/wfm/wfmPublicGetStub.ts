@@ -7,6 +7,7 @@ const API = "https://api.warframe.market";
 function urlFor({ lookup, slug }: WfmPublicGetRequest): string {
   if (lookup === "orders") return `${API}/v2/orders/item/${slug}`;
   if (lookup === "item") return `${API}/v2/items/${slug}`;
+  if (lookup === "set") return `${API}/v2/items/${slug}/set`;
   return `${API}/v1/items/${slug}/statistics`;
 }
 
