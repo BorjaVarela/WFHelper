@@ -983,6 +983,7 @@ export interface IpcEventMap {
   "arbi-open-run": string;
   "pt-run-saved": PtRunRecord;
   "mission-rewards-updated": MissionRewardsPayload;
+  "bounty-alerts-updated": import("../../config/shared/bountyAlerts.js").BountyAlert[];
   "warframe-ui-scale-updated": number | null;
   "riven-similar-auctions": boolean;
   "notification-history-added": NotificationEntry;
