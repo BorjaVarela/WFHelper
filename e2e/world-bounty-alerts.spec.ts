@@ -119,8 +119,25 @@ test("a bounty's bell watches it, marks it on the board and lists it in Settings
     await expect(rows.filter({ hasText: "Crack 3 safes" })).toHaveCount(0);
     await expect(badge).toBeVisible();
 
+    // Desktop delivery for World state switched off: the card says where alerts go.
+    await page.evaluate(() =>
+      window.api.setNotificationSourceChannels("worldState", { native: false, webhook: false }),
+    );
     await openView(page, "settings");
     const list = page.locator("[data-bounty-alerts]");
+    await expect(list.locator("[data-bounty-alerts-muted]")).toContainText(
+      "bounty alerts will not show",
+    );
+    await list.screenshot({
+      path: test.info().outputPath("settings-bounty-alerts-muted.png"),
+      animations: "disabled",
+    });
+    await page.evaluate(() =>
+      window.api.setNotificationSourceChannels("worldState", { native: true, webhook: false }),
+    );
+    await openView(page, "world");
+    await openView(page, "settings");
+    await expect(list.locator("[data-bounty-alerts-muted]")).toHaveCount(0);
     await expect(list).toContainText("The Hex");
     await expect(list).toContainText("Survival");
     await expect(list).toContainText("Crack 3 safes");

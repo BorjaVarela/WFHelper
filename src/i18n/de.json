@@ -3041,5 +3041,6 @@
   "settings.bountyAlertsDesc": "Erhalte eine Desktop-Benachrichtigung, wenn ein beobachteter Auftrag in die Rotation kommt. Beobachte ihn über die Glocke unter Welt > Aufträge.",
   "settings.bountyNoRules": "Noch keine beobachteten Aufträge.",
   "settings.bountyRemoveAlert": "Diesen Auftrag nicht mehr beobachten",
-  "settings.bountyAlertsMuted": "Welt-Benachrichtigungen sind deaktiviert, daher werden keine Auftrags-Alarme angezeigt."
+  "settings.bountyAlertsMuted": "Desktop-Benachrichtigungen für den Weltzustand sind deaktiviert, daher werden keine Auftrags-Alarme angezeigt.",
+  "settings.bountyAlertsWebhookOnly": "Desktop-Benachrichtigungen für den Weltzustand sind deaktiviert, daher gehen Auftrags-Alarme nur an deinen Webhook."
 }

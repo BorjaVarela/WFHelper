@@ -2939,5 +2939,6 @@
   "settings.bountyAlertsDesc": "Recibe una notificación de escritorio cuando un contrato vigilado entre en rotación. Vigílalo con la campana junto a él en Mundo > Contratos.",
   "settings.bountyNoRules": "Aún no vigilas ningún contrato.",
   "settings.bountyRemoveAlert": "Dejar de vigilar este contrato",
-  "settings.bountyAlertsMuted": "Las notificaciones del mundo están desactivadas, así que las alertas de contratos no se mostrarán."
+  "settings.bountyAlertsMuted": "Las notificaciones de escritorio del estado del mundo están desactivadas, así que las alertas de contratos no se mostrarán.",
+  "settings.bountyAlertsWebhookOnly": "Las notificaciones de escritorio del estado del mundo están desactivadas, así que las alertas de contratos solo irán a tu webhook."
 }

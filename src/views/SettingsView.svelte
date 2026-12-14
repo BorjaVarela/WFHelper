@@ -1219,7 +1219,9 @@
           </SettingsSection>
 
           <SettingsSection>
-            <BountyAlerts />
+            <BountyAlerts
+              worldRoute={channelState?.sources.worldState ?? DEFAULT_SOURCE_CHANNELS.worldState}
+            />
           </SettingsSection>
         </div>
       {:else if $settingsCategory === "inventory"}

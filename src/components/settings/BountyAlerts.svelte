@@ -7,22 +7,33 @@
   import { worldLabels } from "../../stores/world.js";
   import { titleCase } from "../../../config/shared/textNormalize.js";
   import { syndicateDisplayName } from "../../../config/shared/bountyAlerts.js";
+  import type { SourceChannelToggles } from "../../../config/shared/notifications.js";
+
+  /** How World state notifications are routed now; Settings owns the live copy. */
+  export let worldRoute: SourceChannelToggles;
 
   let saving = false;
   let error = "";
 
   $: alerts = ($overlaySettings.bountyAlerts ?? []) as BountyAlert[];
-  $: muted = $overlaySettings.worldNotificationsEnabled === false;
+  // Bounty alerts ride the World state route: desktop needs both the old World
+  // switch and the route's desktop toggle, while a webhook only needs its own.
+  $: desktopOff = $overlaySettings.worldNotificationsEnabled === false || !worldRoute.native;
+  $: delivery = !desktopOff ? "desktop" : worldRoute.webhook ? "webhook" : "none";
 
   const chip =
     "inline-flex items-center rounded-full py-0.5 px-2 text-xs font-semibold border border-border bg-surface-hover text-text-secondary";
 
-  async function removeAlert(id: string): Promise<void> {
+  async function removeAlert(alert: BountyAlert): Promise<void> {
     saving = true;
     error = "";
     try {
       const saved = await invoke("setOverlaySettings", {
-        bountyAlerts: alerts.filter((a) => a.id !== id),
+        bountyAlertChange: {
+          watch: false,
+          syndicateKey: alert.syndicateKey,
+          jobKey: alert.jobKey,
+        },
       });
       if (saved) applyOverlaySettingsResponse(saved);
     } catch (e: unknown) {
@@ -36,8 +47,14 @@
 <div class="mt-0 pt-0 border-t-0" data-bounty-alerts>
   <h4 class="m-0 mb-1 text-sm font-bold text-text-primary">{$tr("settings.bountyAlertsTitle")}</h4>
   <p class="text-xs text-text-secondary m-0 mb-2.5">{$tr("settings.bountyAlertsDesc")}</p>
-  {#if muted}
-    <p class="text-xs text-warning m-0 mb-2">{$tr("settings.bountyAlertsMuted")}</p>
+  {#if delivery === "none"}
+    <p class="text-xs text-warning m-0 mb-2" data-bounty-alerts-muted>
+      {$tr("settings.bountyAlertsMuted")}
+    </p>
+  {:else if delivery === "webhook"}
+    <p class="text-xs text-warning m-0 mb-2" data-bounty-alerts-muted>
+      {$tr("settings.bountyAlertsWebhookOnly")}
+    </p>
   {/if}
 
   {#if alerts.length === 0}
@@ -51,7 +68,11 @@
               >{worldLabel($worldLabels, syndicateDisplayName(alert.syndicateKey))}</span
             >
             <span class={chip}
-              >{worldLabel($worldLabels, titleCase(alert.missionType), alert.missionType)}</span
+              >{worldLabel(
+                $worldLabels,
+                titleCase(alert.missionType),
+                alert.jobType ?? alert.missionType,
+              )}</span
             >
             {#if alert.challengeDesc}
               <span class="min-w-0 text-xs text-text-secondary"
@@ -64,7 +85,7 @@
             title={$tr("settings.bountyRemoveAlert")}
             aria-label={$tr("settings.bountyRemoveAlert")}
             disabled={saving}
-            on:click={() => removeAlert(alert.id)}>×</button
+            on:click={() => removeAlert(alert)}>×</button
           >
         </li>
       {/each}
