@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { buildFullSetItems, ownedFullSets } from "../../../../src/lib/inventory/fullSets.js";
+import {
+  buildFullSetItems,
+  ownedFullSets,
+  ownedSetPart,
+} from "../../../../src/lib/inventory/fullSets.js";
 import type { ItemDbEntry, ParsedItem } from "../../../../src/types/inventory.js";
 
 const ROOT = "/Lotus/Weapons/Tenno/Pistol/AkfooPrime";
@@ -110,5 +114,41 @@ describe("ownedFullSets", () => {
 
     expect(ownedFullSets({ gameRef: null, name: "Akfoo Prime Set" }, rows)).toBe(1);
     expect(ownedFullSets({ gameRef: null, name: "Akfoo Prime" }, [assembled, ...rows])).toBe(0);
+  });
+});
+
+describe("ownedSetPart", () => {
+  const SHADE = "/Lotus/Types/Sentinels/SentinelPowersuits/PrismaShadePowerSuit";
+  const LASER = "/Lotus/Types/Sentinels/SentinelWeapons/PrismaShadeLaserRifle";
+  const row = (internalName: string, rank: number, leveledUp: boolean) =>
+    ({
+      name: internalName.split("/").pop(),
+      internalName,
+      rank,
+      leveledUp,
+      amount: 1,
+      inventoryGroup: "equipment",
+    }) as unknown as ParsedItem;
+
+  it("does not count ranked or levelled equipment toward a set", () => {
+    const parsed = [row(SHADE, 3, true), row(LASER, 0, false)];
+    const shade = ownedSetPart({ gameRef: SHADE, name: "Prisma Shade" }, parsed);
+    const laser = ownedSetPart({ gameRef: LASER, name: "Prisma Burst Laser" }, parsed);
+
+    expect([shade, laser]).toEqual([0, 1]);
+    expect(ownedSetPart({ gameRef: SHADE, name: "x" }, [row(SHADE, 0, true)])).toBe(0);
+  });
+
+  it("counts an unused copy and a blueprint by gameRef or name", () => {
+    const blueprint = {
+      name: "Akfoo Prime Blueprint",
+      internalName: BLUEPRINT,
+      rank: 0,
+      amount: 2,
+      inventoryGroup: "misc",
+    } as unknown as ParsedItem;
+
+    expect(ownedSetPart({ gameRef: SHADE, name: "x" }, [row(SHADE, 0, false)])).toBe(1);
+    expect(ownedSetPart({ gameRef: null, name: "Akfoo Prime Blueprint" }, [blueprint])).toBe(2);
   });
 });

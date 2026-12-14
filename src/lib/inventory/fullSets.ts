@@ -46,6 +46,27 @@ export function ownedFullSets(
   return best;
 }
 
+/**
+ * Copies of one set part that can go into a tradable set. Equipment counts only
+ * while unranked and never levelled, as it does for inventory's full sets.
+ */
+export function ownedSetPart(
+  part: { gameRef: string | null; name: string },
+  parsed: ParsedItem[],
+): number {
+  const nameKey = part.name.toLowerCase();
+  let best = 0;
+  for (const row of parsed) {
+    const matches =
+      (part.gameRef !== null && row.internalName === part.gameRef) ||
+      row.name.toLowerCase() === nameKey;
+    if (!matches) continue;
+    if (row.inventoryGroup === "equipment" && (row.rank > 0 || row.leveledUp)) continue;
+    best = Math.max(best, row.amount ?? 0);
+  }
+  return best;
+}
+
 function isGenericSetComponent(
   component: ComponentInfo,
   itemDb: Record<string, ItemDbEntry>,
