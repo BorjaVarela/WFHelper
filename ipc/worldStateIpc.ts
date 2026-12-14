@@ -14,6 +14,7 @@ import { normalizeErrorMessage } from "../config/shared/errors";
 import { durationMsFromSeconds } from "../config/shared/numeric";
 import { missionTypeMatches } from "../config/shared/missionTypes";
 import { fissureIsOnPlanet } from "../config/shared/fissurePlanets";
+import { collectBountyAlertHits, formatBountyAlertBody } from "../config/shared/bountyAlerts";
 import {
   DB_GET_WORLD_STATE,
   NOTIFICATION_SOUND_PLAY,
@@ -42,6 +43,10 @@ let _registered = false;
 let _startupSeedTimer: ReturnType<typeof setTimeout> | null = null;
 let _preCycleInterval: ReturnType<typeof setInterval> | null = null;
 let _refreshInterval: ReturnType<typeof setInterval> | null = null;
+// Every bounty shown this session (board, rotation, identity); null until the
+// first poll primes it. A board runs ~50 bounties per 2.5h, so the cap is days.
+let _bountyAlertSeen: Set<string> | null = null;
+const BOUNTY_ALERT_SEEN_CAP = 5000;
 let _worldNotificationSnapshot: {
   baroActive: boolean;
   baroExpiry: string | null;
@@ -595,8 +600,24 @@ export function sendDesktopNotificationRaw(
   }
 }
 
+function newBountyAlertBodies(state: unknown): string[] {
+  const prime = _bountyAlertSeen === null || _bountyAlertSeen.size > BOUNTY_ALERT_SEEN_CAP;
+  if (prime) _bountyAlertSeen = new Set();
+  const alerts = ctx.overlaySettings?.bountyAlerts;
+  const hits = collectBountyAlertHits(
+    asRecord(state)?.bounties,
+    Array.isArray(alerts) ? alerts : [],
+    _bountyAlertSeen as Set<string>,
+    prime,
+  );
+  return hits.map(formatBountyAlertBody);
+}
+
 function maybeNotifyWorldEvents(state: unknown): void {
   const next = buildNotificationSnapshot(state);
+  // Track bounties on every poll, even the first, so startup never rings for
+  // what is already up and a board that drops out and back does not ring twice.
+  const bountyBodies = newBountyAlertBodies(state);
 
   if (_worldNotificationSnapshot == null) {
     _worldNotificationSnapshot = next;
@@ -724,6 +745,8 @@ function maybeNotifyWorldEvents(state: unknown): void {
       }
     }
   }
+
+  for (const body of bountyBodies) sendDesktopNotification("Bounty Alert", body);
 }
 
 // Check cached polls for lead-time alerts; transitions remain limited to fresh data.
@@ -838,6 +861,7 @@ function resetForTest(): void {
   _worldStateCacheTime = 0;
   _worldStateFetch = null;
   _worldNotificationSnapshot = null;
+  _bountyAlertSeen = null;
   _cyclePreNotified.clear();
   _outstandingToastTags.clear();
   _toastChildren.clear();

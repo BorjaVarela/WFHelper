@@ -839,10 +839,11 @@ export function parseBountyCycleBounties(data: BountyCycleResponse): unknown[] {
         tierIndex: index,
         standingStages: stages,
         minMR: 0,
+        // The challenge path is the bounty's identity for alerts, text or not.
+        ...(job.challenge ? { challenge: job.challenge } : {}),
         ...(challengeInfo?.desc
           ? {
               challengeDesc: challengeInfo.desc,
-              challenge: job.challenge,
               ...(job.ally ? { ally: job.ally } : {}),
             }
           : {}),
