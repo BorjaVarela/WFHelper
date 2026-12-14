@@ -6,6 +6,7 @@
   import ItemImage from "../ItemImage.svelte";
   import AyatanEndoBrowse from "./AyatanEndoBrowse.svelte";
   import MarketBrowseStats from "./MarketBrowseStats.svelte";
+  import MarketSetSwitcher from "./MarketSetSwitcher.svelte";
   import WikiButton from "../WikiButton.svelte";
   import { itemLabel } from "../../lib/itemLabel.js";
   import { componentOwnership, itemDb, parsedItems, wfmItems } from "../../stores/data.js";
@@ -25,6 +26,13 @@
     type OrderBookEntry,
   } from "../../lib/wfm/orderBook.js";
   import { ayatanEndoInfo, ayatanOrderWhisper } from "../../lib/wfm/ayatanListings.js";
+  import {
+    fetchItemSet,
+    getCachedItemSet,
+    shortPartLabels,
+    type ItemSet,
+    type SetChip,
+  } from "../../lib/wfm/itemSet.js";
   import {
     matchesSellerStatus,
     sellerStatusLabelKey,
@@ -83,6 +91,7 @@
   let maxPrice: number | null = null;
   let tradingTax: number | null = null;
   let ayatanMode = false;
+  let itemSet: ItemSet | null = null;
 
   const savedStore = savedSearches("marketBrowse");
   const tradingTaxCache = new SvelteMap<string, number | null>();
@@ -213,6 +222,66 @@
     contentView = "orders";
     void load(item.slug);
     void loadTradingTax(item.slug);
+    // A known set answers at once, so moving between its members keeps the row steady.
+    itemSet = getCachedItemSet(item.slug);
+    if (!itemSet) void loadItemSet(item.slug);
+  }
+
+  async function loadItemSet(slug: string): Promise<void> {
+    const set = await fetchItemSet(slug);
+    if (selected?.slug === slug) itemSet = set;
+  }
+
+  $: catalogBySlug = new Map(catalog.map((entry) => [entry.slug, entry]));
+
+  function setMemberItem(slug: string): BrowseItem | null {
+    const known = catalogBySlug.get(slug);
+    if (known) return known;
+    const member = itemSet?.members.find((entry) => entry.slug === slug);
+    return member
+      ? { name: member.name, slug, thumb: member.thumb, gameRef: member.gameRef, maxRank: null }
+      : null;
+  }
+
+  function selectSetMember(slug: string): void {
+    const item = setMemberItem(slug);
+    if (item) pick(item);
+  }
+
+  $: setChips = buildSetChips(itemSet, catalogBySlug, $itemDb, $parsedItems);
+
+  function buildSetChips(
+    set: ItemSet | null,
+    bySlug: Map<string, BrowseItem>,
+    db: typeof $itemDb,
+    parsed: ParsedItem[],
+  ): SetChip[] {
+    if (!set) return [];
+    const items = set.members.map(
+      (member): BrowseItem =>
+        bySlug.get(member.slug) ?? {
+          name: member.name,
+          slug: member.slug,
+          thumb: member.thumb,
+          gameRef: member.gameRef,
+          maxRank: null,
+        },
+    );
+    const labels = items.map((item) => catalogLabel(item, db));
+    const partLabels = shortPartLabels(labels.slice(1));
+    return set.members.map((member, index) => {
+      const item = items[index];
+      return {
+        slug: member.slug,
+        label: index === 0 ? labels[0] : partLabels[index - 1],
+        fullLabel: labels[index],
+        thumb: item.thumb ?? member.thumb,
+        fallbackSrc: item.gameRef ? (db[item.gameRef]?.imageUrl ?? null) : null,
+        quantityInSet: member.quantityInSet,
+        owned: computeOwned(item, parsed).total,
+        isRoot: member.isRoot,
+      };
+    });
   }
 
   function toggleAyatan(): void {
@@ -755,6 +824,13 @@
           >{$translate("common.refresh")}</button
         >
       </div>
+      {#if setChips.length > 0}
+        <MarketSetSwitcher
+          chips={setChips}
+          selectedSlug={selected.slug}
+          onSelect={selectSetMember}
+        />
+      {/if}
     </div>
 
     <div class="filter-tabs">
