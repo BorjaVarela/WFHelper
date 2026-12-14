@@ -65,7 +65,8 @@ function nameIndex(): TradeNameIndex {
   return cached.index;
 }
 
-// Only the Korean notification path calls this, so relics take their Korean name.
+// The trade toast and notifications name items in the game language, so the
+// Korean relic spelling applies only when the game itself is Korean.
 export function localizedTradeItemName(english: string): string {
-  return localizedName(english, nameIndex(), true);
+  return localizedName(english, nameIndex(), isKoreanClient());
 }
