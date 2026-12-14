@@ -1002,7 +1002,7 @@
                                 <BountyAlertBell
                                   {group}
                                   {job}
-                                  label={`${worldLabel($worldLabels, group.syndicate)} ${jobLabel} ${job.enemyLevels[0]}-${job.enemyLevels[1]}`}
+                                  label={`${worldLabel($worldLabels, group.syndicate)} ${jobLabel} ${job.enemyLevels[0]}-${job.enemyLevels[1]}${job.challengeName ? ` ${job.challengeName}` : ""}`}
                                 />
                               </div>
                               {#if collapsed[`bounty-${group.syndicateKey}-${ji}`]}

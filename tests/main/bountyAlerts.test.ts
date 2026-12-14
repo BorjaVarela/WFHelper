@@ -218,6 +218,35 @@ describe("applyBountyAlertChange", () => {
     expect(applyBountyAlertChange([], change, () => "Unused")[0].jobTitle).toBeUndefined();
   });
 
+  it("keeps each challenge's name, and removes one without the other", () => {
+    const zariman = {
+      watch: true,
+      syndicateKey: "ZarimanSyndicate",
+      missionType: "Exterminate",
+      challengeDesc: "Kill 150 Enemies",
+    };
+    let list = applyBountyAlertChange([], {
+      ...zariman,
+      jobKey: "challenge:ZarimanKillCorpus",
+      challengeName: "Repel the Corpus",
+    });
+    list = applyBountyAlertChange(list, {
+      ...zariman,
+      jobKey: "challenge:ZarimanKillGrineer",
+      challengeName: "Assault the Grineer",
+    });
+    expect(normaliseBountyAlerts(list).map((a) => a.challengeName)).toEqual([
+      "Repel the Corpus",
+      "Assault the Grineer",
+    ]);
+    list = applyBountyAlertChange(list, {
+      watch: false,
+      syndicateKey: "ZarimanSyndicate",
+      jobKey: "challenge:ZarimanKillCorpus",
+    });
+    expect(list.map((a) => a.challengeName)).toEqual(["Assault the Grineer"]);
+  });
+
   it("adds once, removes by identity, and ignores malformed changes", () => {
     const one = applyBountyAlertChange([], change);
     expect(one).toHaveLength(1);

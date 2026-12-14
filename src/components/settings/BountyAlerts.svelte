@@ -76,6 +76,11 @@
                 alert.jobType ?? alert.missionType,
               )}</span
             >
+            {#if alert.challengeName}
+              <span class="min-w-0 text-xs font-medium text-text-primary" data-bounty-challenge-name
+                >{alert.challengeName}</span
+              >
+            {/if}
             {#if alert.challengeDesc}
               <span class="min-w-0 text-xs text-text-secondary"
                 >{worldLabel($worldLabels, alert.challengeDesc)}</span

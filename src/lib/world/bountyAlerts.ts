@@ -35,6 +35,7 @@ export function bountyAlertChangeFor(
   const syndicateKey = canonicalSyndicateKey(group.syndicateKey || group.syndicate);
   if (findBountyAlert(alerts, group, job)) return { watch: false, syndicateKey, jobKey };
   const challengeDesc = typeof job.challengeDesc === "string" ? job.challengeDesc : "";
+  const challengeName = typeof job.challengeName === "string" ? job.challengeName : "";
   const jobType = typeof job.jobType === "string" ? job.jobType : "";
   return {
     watch: true,
@@ -42,6 +43,7 @@ export function bountyAlertChangeFor(
     jobKey,
     missionType: typeof job.type === "string" && job.type ? job.type : "Bounty",
     ...(challengeDesc ? { challengeDesc } : {}),
+    ...(challengeName ? { challengeName } : {}),
     ...(jobType ? { jobType } : {}),
   };
 }

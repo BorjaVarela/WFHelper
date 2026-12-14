@@ -9,6 +9,8 @@ export interface BountyAlert {
   /** English mission and challenge text at the time it was saved, for the list. */
   missionType: string;
   challengeDesc?: string;
+  /** The challenge's name, since two challenges can share a description. */
+  challengeName?: string;
   /** Free-roam bounties: the job path, so the list names it as the board does. */
   jobType?: string;
   /** Free-roam bounties: the job's English title, resolved by main when saved,
@@ -24,6 +26,7 @@ export interface BountyAlertChange {
   jobKey: string;
   missionType?: string;
   challengeDesc?: string;
+  challengeName?: string;
   jobType?: string;
 }
 
@@ -32,6 +35,7 @@ export interface BountyJobLike {
   jobType?: unknown;
   challenge?: unknown;
   challengeDesc?: unknown;
+  challengeName?: unknown;
   enemyLevels?: unknown;
 }
 
@@ -208,6 +212,7 @@ export function applyBountyAlertChange(
   if (!c.watch) return alerts.filter((alert) => !bountyAlertMatches(alert, syndicateKey, jobKey));
   if (alerts.some((alert) => bountyAlertMatches(alert, syndicateKey, jobKey))) return [...alerts];
   const challengeDesc = text(c.challengeDesc);
+  const challengeName = text(c.challengeName);
   const jobType = text(c.jobType);
   const title = jobType ? jobTitle(jobType) : null;
   return [
@@ -218,6 +223,7 @@ export function applyBountyAlertChange(
       jobKey,
       missionType: text(c.missionType) || "Bounty",
       ...(challengeDesc ? { challengeDesc } : {}),
+      ...(challengeName ? { challengeName } : {}),
       ...(jobType ? { jobType } : {}),
       ...(title ? { jobTitle: title } : {}),
     },
@@ -239,6 +245,7 @@ export function normaliseBountyAlerts(value: unknown): BountyAlert[] {
     if (keys.has(dedupe)) continue;
     keys.add(dedupe);
     const challengeDesc = text(r.challengeDesc);
+    const challengeName = text(r.challengeName);
     const jobType = text(r.jobType);
     const jobTitle = text(r.jobTitle);
     out.push({
@@ -247,6 +254,7 @@ export function normaliseBountyAlerts(value: unknown): BountyAlert[] {
       jobKey,
       missionType: text(r.missionType) || "Bounty",
       ...(challengeDesc ? { challengeDesc } : {}),
+      ...(challengeName ? { challengeName } : {}),
       ...(jobType ? { jobType } : {}),
       ...(jobTitle ? { jobTitle } : {}),
     });

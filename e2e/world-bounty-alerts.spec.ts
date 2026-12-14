@@ -37,6 +37,7 @@ function buildWorld(now: number): WorldState {
             type: "Survival",
             challenge: "/Lotus/Types/Challenges/Vania/VaniaSafeCracker",
             challengeDesc: "Crack 3 safes before completing the mission",
+            challengeName: "Shell Cracker",
             enemyLevels: [105, 110],
             tierIndex: 4,
             standingStages: [5000],
@@ -141,6 +142,7 @@ test("a bounty's bell watches it, marks it on the board and lists it in Settings
     await expect(list).toContainText("The Hex");
     await expect(list).toContainText("Survival");
     await expect(list).toContainText("Crack 3 safes");
+    await expect(list.locator("[data-bounty-challenge-name]")).toHaveText("Shell Cracker");
     await list.screenshot({
       path: test.info().outputPath("settings-bounty-alerts.png"),
       animations: "disabled",
