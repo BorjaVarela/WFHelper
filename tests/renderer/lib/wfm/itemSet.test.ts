@@ -6,7 +6,10 @@ import {
   findCachedSetMember,
   getCachedItemSet,
   parseItemSet,
+  setsFromParts,
+  settledItemSet,
   shortPartLabels,
+  slugFromItemName,
 } from "../../../../src/lib/wfm/itemSet.js";
 
 function member(slug: string, name: string, quantityInSet?: number, setRoot = false) {
@@ -59,13 +62,25 @@ describe("parseItemSet", () => {
     );
   });
 
-  it("calls a lone item or a rootless list no set", () => {
+  it("calls only a lone item no set", () => {
     const forma = { data: { items: [member("forma_blueprint", "Forma", 1)] } };
 
     expect(parseItemSet(forma, "forma_blueprint")).toEqual({ kind: "not-set" });
+  });
+
+  it("does not trust a rootless list, two roots or a root with one part", () => {
+    const malformed = { kind: "malformed" };
+    const twoRoots = [
+      ...BO_PRIME.data.items,
+      member("bo_prime_kit", "Bo Prime Kit", undefined, true),
+    ];
+    const onePart = BO_PRIME.data.items.slice(0, 2);
+
     expect(
       parseItemSet({ data: { items: BO_PRIME.data.items.slice(1) } }, "bo_prime_handle"),
-    ).toEqual({ kind: "not-set" });
+    ).toEqual(malformed);
+    expect(parseItemSet({ data: { items: twoRoots } }, "bo_prime_set")).toEqual(malformed);
+    expect(parseItemSet({ data: { items: onePart } }, "bo_prime_set")).toEqual(malformed);
   });
 
   it("does not trust a body the slug is missing from, a bad part or a repeated slug", () => {
@@ -127,16 +142,22 @@ describe("fetchItemSet", () => {
     expect(wfmPublicGet).toHaveBeenCalledTimes(1);
   });
 
-  it("asks again after a block or a garbled body", async () => {
+  it("asks again after a block, a garbled body or a contradictory one", async () => {
+    const twoRoots = [
+      ...BO_PRIME.data.items,
+      member("bo_prime_kit", "Bo Prime Kit", undefined, true),
+    ];
     wfmPublicGet
       .mockResolvedValueOnce({ status: 403, body: "<html>blocked</html>" })
       .mockResolvedValueOnce({ status: 200, body: { data: { items: "nope" } } })
+      .mockResolvedValueOnce({ status: 200, body: { data: { items: twoRoots } } })
       .mockResolvedValueOnce({ status: 200, body: BO_PRIME });
 
     await expect(fetchItemSet("bo_prime_set")).resolves.toBe(null);
     await expect(fetchItemSet("bo_prime_set")).resolves.toBe(null);
+    await expect(fetchItemSet("bo_prime_set")).resolves.toBe(null);
     await expect(fetchItemSet("bo_prime_set")).resolves.not.toBe(null);
-    expect(wfmPublicGet).toHaveBeenCalledTimes(3);
+    expect(wfmPublicGet).toHaveBeenCalledTimes(4);
   });
 
   it("finds a member of a set seen earlier by its name", async () => {
@@ -171,6 +192,94 @@ describe("fetchItemSet", () => {
 
     expect(first).toBe(second);
     expect(wfmPublicGet).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("settledItemSet", () => {
+  let wfmPublicGet: ReturnType<typeof vi.fn>;
+
+  function deferred() {
+    let resolve!: (value: unknown) => void;
+    const promise = new Promise((done) => (resolve = done));
+    return { promise, resolve };
+  }
+
+  beforeEach(() => {
+    resetItemSetCacheForTest();
+    wfmPublicGet = vi.fn();
+    vi.stubGlobal("window", { api: { wfmPublicGet } });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** Picks A, then B before A answers, as Browse does; returns what Browse shows. */
+  async function pickTwo(order: "a-first" | "b-first"): Promise<unknown> {
+    const a = deferred();
+    const b = deferred();
+    wfmPublicGet.mockImplementation(({ slug }: { slug: string }) =>
+      slug === "bo_prime_handle" ? a.promise : b.promise,
+    );
+    let shown: ReturnType<typeof settledItemSet> = null;
+    const selected = "bo_prime_ornament";
+    const settle = (slug: string) => (set: Awaited<ReturnType<typeof fetchItemSet>>) => {
+      shown = settledItemSet(selected, slug, set, shown);
+    };
+    const first = fetchItemSet("bo_prime_handle").then(settle("bo_prime_handle"));
+    const second = fetchItemSet("bo_prime_ornament").then(settle("bo_prime_ornament"));
+    if (order === "a-first") {
+      a.resolve({ status: 200, body: BO_PRIME });
+      await first;
+      b.resolve({ status: null, body: null });
+      await second;
+    } else {
+      b.resolve({ status: null, body: null });
+      await second;
+      a.resolve({ status: 200, body: BO_PRIME });
+      await first;
+    }
+    return shown;
+  }
+
+  it("keeps the set a sibling found when the selected item's own lookup fails", async () => {
+    expect(await pickTwo("a-first")).toMatchObject({ setSlug: "bo_prime_set" });
+  });
+
+  it("shows the set a sibling finds after the selected item's lookup failed", async () => {
+    expect(await pickTwo("b-first")).toMatchObject({ setSlug: "bo_prime_set" });
+  });
+
+  it("keeps what is shown when nothing is selected", () => {
+    expect(settledItemSet(null, "x", null, null)).toBe(null);
+  });
+});
+
+describe("setsFromParts", () => {
+  it("counts whole sets from the scarcest part", () => {
+    expect(
+      setsFromParts([
+        { owned: 3, quantityInSet: 1 },
+        { owned: 5, quantityInSet: 2 },
+        { owned: 2, quantityInSet: 1 },
+      ]),
+    ).toBe(2);
+    expect(
+      setsFromParts([
+        { owned: 1, quantityInSet: 2 },
+        { owned: 4, quantityInSet: 1 },
+      ]),
+    ).toBe(0);
+    expect(setsFromParts([])).toBe(0);
+  });
+});
+
+describe("slugFromItemName", () => {
+  it("spells a name the way warframe.market slugs it", () => {
+    expect(slugFromItemName("Banshee Prime Chassis Blueprint")).toBe(
+      "banshee_prime_chassis_blueprint",
+    );
+    expect(slugFromItemName("  Chuggin' Along Sixpack ")).toBe("chuggin_along_sixpack");
   });
 });
 

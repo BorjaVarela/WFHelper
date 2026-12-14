@@ -60,14 +60,11 @@ function toMember(raw: unknown): ItemSetMember | null {
 }
 
 /**
- * What a v2 set body says. `not-set` is a well-formed answer for an item in no
- * set (a lone item, or no root); `malformed` is anything that cannot be trusted
- * and so is never remembered.
+ * What a v2 set body says. `not-set` is the one shape an item in no set
+ * answers with: itself alone, no root. Anything else short of one root and 2+
+ * parts contradicts itself, so it is `malformed` and never remembered.
  */
-type ItemSetAnswer =
-  | { kind: "set"; set: ItemSet }
-  | { kind: "not-set" }
-  | { kind: "malformed" };
+type ItemSetAnswer = { kind: "set"; set: ItemSet } | { kind: "not-set" } | { kind: "malformed" };
 
 export function parseItemSet(body: unknown, requestedSlug: string): ItemSetAnswer {
   const items = (body as { data?: { items?: unknown } } | null)?.data?.items;
@@ -84,8 +81,8 @@ export function parseItemSet(body: unknown, requestedSlug: string): ItemSetAnswe
   if (!seen.has(requestedSlug)) return { kind: "malformed" };
   const roots = members.filter((member) => member.isRoot);
   const parts = members.filter((member) => !member.isRoot);
-  // A lone item answers with itself; only a set with a root and 2+ parts is worth a switcher.
-  if (roots.length !== 1 || parts.length < 2) return { kind: "not-set" };
+  if (roots.length === 0 && parts.length === 1) return { kind: "not-set" };
+  if (roots.length !== 1 || parts.length < 2) return { kind: "malformed" };
   return { kind: "set", set: { setSlug: roots[0].slug, members: [roots[0], ...parts] } };
 }
 
@@ -128,6 +125,38 @@ export function fetchItemSet(slug: string): Promise<ItemSet | null> {
     for (const member of answer.set.members) setCache.set(member.slug, answer.set);
     return answer.set;
   });
+}
+
+/**
+ * The set to show once a lookup for `requestedSlug` settles while `selectedSlug`
+ * is on screen. A sibling's answer may have cached the selected item's set, and
+ * a failed lookup never hides a set that is already known.
+ */
+export function settledItemSet(
+  selectedSlug: string | null,
+  requestedSlug: string,
+  result: ItemSet | null,
+  shown: ItemSet | null,
+): ItemSet | null {
+  if (!selectedSlug) return shown;
+  return getCachedItemSet(selectedSlug) ?? (selectedSlug === requestedSlug ? result : shown);
+}
+
+/**
+ * warframe.market's slug for an English item name, for a saved name the catalog
+ * no longer lists: "Banshee Prime Chassis Blueprint" -> "banshee_prime_chassis_blueprint".
+ */
+export function slugFromItemName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+/** Whole sets the owned parts make up: the scarcest part, per the copies a set takes. */
+export function setsFromParts(parts: Array<{ owned: number; quantityInSet: number }>): number {
+  if (parts.length === 0) return 0;
+  return Math.min(...parts.map((part) => Math.floor(part.owned / Math.max(1, part.quantityInSet))));
 }
 
 /** Drops every cached answer between tests. */
