@@ -42,6 +42,11 @@ export const WFM_HEADERS: Readonly<Record<string, string>> = Object.freeze({
  *  shares the main-process rate budget. */
 export type WfmPublicLookup = "orders" | "item" | "set" | "statistics";
 
+/** The v2 route listing a set and its parts for any member's slug; one spelling for every caller. */
+export function wfmSetPath(slug: string): string {
+  return `/item/${encodeURIComponent(slug)}/set`;
+}
+
 export interface WfmPublicGetRequest {
   lookup: WfmPublicLookup;
   slug: string;
