@@ -83,6 +83,7 @@ import type { WarframeWatcherStatus } from "../../config/shared/warframeWatcher.
 
 export type { HelperStatus } from "../../config/shared/apiHelperTypes.js";
 export type { InventorySource } from "../../config/shared/inventorySource.js";
+import type { BountyAlertChange } from "../../config/shared/bountyAlerts.js";
 export type { BountyAlert } from "../../config/shared/bountyAlerts.js";
 export type {
   FissureAlert,
@@ -448,7 +449,7 @@ export interface IpcInvokeMap {
     return: void;
   };
   setOverlaySettings: {
-    args: [settings: Partial<OverlaySettings>];
+    args: [settings: Partial<OverlaySettings> & { bountyAlertChange?: BountyAlertChange }];
     return: OverlaySettings;
   };
   confirmDialog: {

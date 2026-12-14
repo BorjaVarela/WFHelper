@@ -2,7 +2,8 @@
   import { overlaySettings, applyOverlaySettingsResponse } from "../../stores/overlaySettings.js";
   import { invoke } from "../../lib/ipc.js";
   import { tr } from "../../lib/i18n.js";
-  import { findBountyAlert, toggledBountyAlerts } from "../../lib/world/bountyAlerts.js";
+  import { log } from "../../lib/log.js";
+  import { bountyAlertChangeFor, findBountyAlert } from "../../lib/world/bountyAlerts.js";
   import { bountyJobKey, type BountyJobLike } from "../../../config/shared/bountyAlerts.js";
 
   export let group: { syndicate: string; syndicateKey: string };
@@ -18,13 +19,14 @@
   $: title = watched ? $tr("world.bountyAlertOff") : $tr("world.bountyAlertOn");
 
   async function toggle(): Promise<void> {
-    if (saving) return;
+    const change = bountyAlertChangeFor(alerts, group, job);
+    if (saving || !change) return;
     saving = true;
     try {
-      const saved = await invoke("setOverlaySettings", {
-        bountyAlerts: toggledBountyAlerts(alerts, group, job),
-      });
+      const saved = await invoke("setOverlaySettings", { bountyAlertChange: change });
       if (saved) applyOverlaySettingsResponse(saved);
+    } catch (err) {
+      log.warn("[BountyAlerts] could not save the bounty watch:", err);
     } finally {
       saving = false;
     }

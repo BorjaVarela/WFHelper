@@ -3,6 +3,7 @@ import {
   bountyJobKey,
   canonicalSyndicateKey,
   type BountyAlert,
+  type BountyAlertChange,
   type BountyJobLike,
 } from "../../../config/shared/bountyAlerts.js";
 
@@ -22,27 +23,27 @@ export function findBountyAlert(
   return alerts.find((alert) => bountyAlertMatches(alert, syndicateKey, jobKey));
 }
 
-/** The rule list after the bell is pressed: watch the bounty, or stop watching it. */
-export function toggledBountyAlerts(
+/** The change one bell press asks main to apply: watch the bounty, or stop
+ *  watching it. Null for a row with nothing to identify it by. */
+export function bountyAlertChangeFor(
   alerts: readonly BountyAlert[],
   group: BountyGroupRef,
   job: BountyJobLike,
-): BountyAlert[] {
-  const existing = findBountyAlert(alerts, group, job);
-  if (existing) return alerts.filter((alert) => alert !== existing);
+): BountyAlertChange | null {
   const jobKey = bountyJobKey(job);
-  if (!jobKey) return [...alerts];
+  if (!jobKey) return null;
+  const syndicateKey = canonicalSyndicateKey(group.syndicateKey || group.syndicate);
+  if (findBountyAlert(alerts, group, job)) return { watch: false, syndicateKey, jobKey };
   const challengeDesc = typeof job.challengeDesc === "string" ? job.challengeDesc : "";
-  return [
-    ...alerts,
-    {
-      id: Math.random().toString(36).slice(2, 10),
-      syndicateKey: canonicalSyndicateKey(group.syndicateKey || group.syndicate),
-      jobKey,
-      missionType: typeof job.type === "string" && job.type ? job.type : "Bounty",
-      ...(challengeDesc ? { challengeDesc } : {}),
-    },
-  ];
+  const jobType = typeof job.jobType === "string" ? job.jobType : "";
+  return {
+    watch: true,
+    syndicateKey,
+    jobKey,
+    missionType: typeof job.type === "string" && job.type ? job.type : "Bounty",
+    ...(challengeDesc ? { challengeDesc } : {}),
+    ...(jobType ? { jobType } : {}),
+  };
 }
 
 /** How many of a board's current bounties a rule watches, for its header. */

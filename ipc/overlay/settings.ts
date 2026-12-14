@@ -6,7 +6,7 @@ import { normalizeRewardOverlayLayout } from "../../config/shared/rewardOverlayL
 import { normalizeWfmAwayIdleMinutes, normalizeWfmHoldMinutes } from "../../config/shared/wfm";
 import { asRecord } from "../../config/shared/objectValidation";
 import { migrateFissureRuleMission } from "../../config/shared/missionTypes";
-import { normaliseBountyAlerts } from "../../config/shared/bountyAlerts";
+import { applyBountyAlertChange, normaliseBountyAlerts } from "../../config/shared/bountyAlerts";
 import {
   isScalableOverlayWindow,
   LEGACY_INTERACTION_HOTKEY,
@@ -483,9 +483,18 @@ export function createOverlaySettingsController(options: OverlaySettingsControll
 
   function setOverlaySettings(nextSettings: unknown): OverlaySettings {
     const previous = ctx.overlaySettings;
+    // A bell press is applied to the list as saved now, inside the save queue,
+    // so windows holding older copies of the list cannot drop each other's watches.
+    const { bountyAlertChange, ...incoming } = asRecord(nextSettings) ?? {};
+    if (bountyAlertChange !== undefined) {
+      incoming.bountyAlerts = applyBountyAlertChange(
+        ctx.overlaySettings.bountyAlerts ?? [],
+        bountyAlertChange,
+      );
+    }
     ctx.overlaySettings = normalizeOverlaySettings({
       ...ctx.overlaySettings,
-      ...(asRecord(nextSettings) ?? {}),
+      ...incoming,
     }) as OverlaySettings;
 
     if (!saveOverlaySettings()) {
