@@ -27,7 +27,7 @@ function book(user: string, platinum: number): unknown[] {
 async function chipsFit(group: Locator): Promise<boolean> {
   return group.evaluate((el) => {
     const box = el.getBoundingClientRect();
-    return [...el.querySelectorAll("[data-set-member]")].every((chip) => {
+    return Array.from(el.querySelectorAll("[data-set-member]")).every((chip) => {
       const rect = chip.getBoundingClientRect();
       return rect.left >= box.left - 1 && rect.right <= box.right + 1;
     });
@@ -68,10 +68,13 @@ test("a set part switches to the set or another part with one click", async () =
         ipcMain.removeHandler("get-wfm-items");
         ipcMain.handle("get-wfm-items", () =>
           Object.fromEntries(
-            [...members, ["forma_blueprint", "Forma Blueprint"] as const].map(([slug, name]) => [
-              name.toLowerCase(),
-              { url_name: slug, item_name: name, thumb: null },
-            ]),
+            [...members, ["forma_blueprint", "Forma Blueprint"] as const]
+              // A stale catalog can lack a part the set still lists.
+              .filter(([slug]) => slug !== "banshee_prime_chassis_blueprint")
+              .map(([slug, name]) => [
+                name.toLowerCase(),
+                { url_name: slug, item_name: name, thumb: null },
+              ]),
           ),
         );
       },
@@ -129,11 +132,21 @@ test("a set part switches to the set or another part with one click", async () =
     await expect(sellers).toContainText(["SystemsSeller"]);
     await expect(chip("banshee_prime_systems_blueprint")).toHaveAttribute("aria-pressed", "true");
 
+    // A part the catalog lacks still opens, saves and reopens from the saved row.
+    await chip("banshee_prime_chassis_blueprint").click();
+    await expect(browse.locator("h3")).toHaveText(/Banshee Prime Chassis Blueprint/i);
+    await browse.locator('button[title="Save this item"]').click();
+
     // An item in no set shows no switcher.
     await search.fill("forma");
     await search.press("Enter");
     await expect(browse.locator("h3")).toHaveText(/Forma Blueprint/i);
     await expect(switcher).toHaveCount(0);
+    await browse
+      .getByRole("button", { name: "Banshee Prime Chassis Blueprint", exact: true })
+      .click();
+    await expect(browse.locator("h3")).toHaveText(/Banshee Prime Chassis Blueprint/i);
+    await expect(chip("banshee_prime_chassis_blueprint")).toHaveAttribute("aria-pressed", "true");
 
     // Narrow window at 150% text: the chips wrap instead of spilling out.
     await setFontScale(page, 1.5);
