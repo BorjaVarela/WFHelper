@@ -22,6 +22,26 @@ export function setRootOf(internalName: string): string {
     : internalName;
 }
 
+/**
+ * Complete spare sets of a set root, from the synthesized full-set row. The
+ * assembled item shares the root's gameRef but is not a set, so it never counts.
+ */
+export function ownedFullSets(
+  root: { gameRef: string | null; name: string },
+  parsed: ParsedItem[],
+): number {
+  const nameKey = root.name.toLowerCase();
+  let best = 0;
+  for (const row of parsed) {
+    if (row.inventoryGroup !== "full_sets" || !row.internalName.endsWith(FULL_SET_SUFFIX)) continue;
+    const matches = root.gameRef
+      ? setRootOf(row.internalName) === root.gameRef
+      : row.name.toLowerCase() === nameKey;
+    if (matches) best = Math.max(best, row.amount ?? 0);
+  }
+  return best;
+}
+
 function isGenericSetComponent(
   component: ComponentInfo,
   itemDb: Record<string, ItemDbEntry>,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { buildFullSetItems } from "../../../../src/lib/inventory/fullSets.js";
-import type { ItemDbEntry } from "../../../../src/types/inventory.js";
+import { buildFullSetItems, ownedFullSets } from "../../../../src/lib/inventory/fullSets.js";
+import type { ItemDbEntry, ParsedItem } from "../../../../src/types/inventory.js";
 
 const ROOT = "/Lotus/Weapons/Tenno/Pistol/AkfooPrime";
 const BLUEPRINT = "/Lotus/Types/Recipes/Weapons/AkfooPrimeBlueprint";
@@ -57,5 +57,46 @@ describe("buildFullSetItems", () => {
     const set = rows.find((row) => row.internalName.startsWith(ROOT));
     expect(set?.category).toBe("full_sets");
     expect(set?.amount).toBe(1);
+  });
+});
+
+describe("ownedFullSets", () => {
+  const root = { gameRef: ROOT, name: "Akfoo Prime Set" };
+  const assembled = {
+    name: "Akfoo Prime",
+    internalName: ROOT,
+    amount: 1,
+    inventoryGroup: "weapons",
+  } as unknown as ParsedItem;
+
+  it("does not count the assembled weapon as a spare set", () => {
+    const rows = buildFullSetItems(db, new Map([[BLUEPRINT, 1]]));
+
+    expect(ownedFullSets(root, [assembled, ...rows])).toBe(0);
+  });
+
+  it("counts every complete spare set", () => {
+    const rows = buildFullSetItems(
+      db,
+      new Map([
+        [LINK, 4],
+        [BLUEPRINT, 2],
+      ]),
+    );
+
+    expect(ownedFullSets(root, [assembled, ...rows])).toBe(2);
+  });
+
+  it("falls back to the set name when the root has no gameRef", () => {
+    const rows = buildFullSetItems(
+      db,
+      new Map([
+        [LINK, 2],
+        [BLUEPRINT, 1],
+      ]),
+    );
+
+    expect(ownedFullSets({ gameRef: null, name: "Akfoo Prime Set" }, rows)).toBe(1);
+    expect(ownedFullSets({ gameRef: null, name: "Akfoo Prime" }, [assembled, ...rows])).toBe(0);
   });
 });
