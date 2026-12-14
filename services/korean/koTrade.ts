@@ -65,6 +65,7 @@ function nameIndex(): TradeNameIndex {
   return cached.index;
 }
 
+// Only the Korean notification path calls this, so relics take their Korean name.
 export function localizedTradeItemName(english: string): string {
-  return localizedName(english, nameIndex());
+  return localizedName(english, nameIndex(), true);
 }
