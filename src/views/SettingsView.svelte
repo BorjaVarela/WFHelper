@@ -22,6 +22,7 @@
   import AboutCard from "../components/settings/AboutCard.svelte";
   import SupportersCard from "../components/settings/SupportersCard.svelte";
   import FissureAlerts from "../components/settings/FissureAlerts.svelte";
+  import BountyAlerts from "../components/settings/BountyAlerts.svelte";
   import WarframeWatcherStatus from "../components/settings/WarframeWatcherStatus.svelte";
   import ProtonLaunchOption from "../components/ProtonLaunchOption.svelte";
   import LinuxDisplayBackend from "../components/LinuxDisplayBackend.svelte";
@@ -1215,6 +1216,10 @@
 
           <SettingsSection>
             <FissureAlerts />
+          </SettingsSection>
+
+          <SettingsSection>
+            <BountyAlerts />
           </SettingsSection>
         </div>
       {:else if $settingsCategory === "inventory"}
