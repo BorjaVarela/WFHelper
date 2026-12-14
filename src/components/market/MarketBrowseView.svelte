@@ -14,7 +14,7 @@
   import { orderModalState } from "../../stores/market.js";
   import { addSavedSearch, removeSavedSearch, savedSearches } from "../../stores/savedSearches.js";
   import { buildParsedItemFromDb } from "../../lib/parsedItemFromDb.js";
-  import { ownedFullSets } from "../../lib/inventory/fullSets.js";
+  import { ownedFullSets, ownedSetPart } from "../../lib/inventory/fullSets.js";
   import { CREDITS_ICON_URL } from "../../lib/assetUrls.js";
   import { invoke, send } from "../../lib/ipc.js";
   import { isIpcError } from "../../lib/ipcGuards.js";
@@ -33,7 +33,7 @@
     setsFromParts,
     getCachedItemSet,
     settledItemSet,
-    slugFromItemName,
+    slugCandidatesFromItemName,
     shortPartLabels,
     type ItemSet,
     type SetChip,
@@ -78,6 +78,8 @@
   let errorKey: MessageKey | null = null;
   let noData = false;
   let requestToken = 0;
+  // Set once Browse unmounts, so a late answer schedules nothing on a dead view.
+  let disposed = false;
   let autoRefreshTimer: ReturnType<typeof setTimeout> | null = null;
   let feedbackTimer: ReturnType<typeof setTimeout> | null = null;
   let feedbackKey: MessageKey | null = null;
@@ -136,14 +138,18 @@
   }
 
   // A saved part the catalog lacks, after a restart emptied the set cache: its
-  // set answers for it under the slug warframe.market derives from the name.
+  // set answers for it under one of the slugs the name can spell.
   async function openSavedSetMember(name: string): Promise<void> {
     const key = name.toLowerCase();
     const before = selected;
-    await fetchItemSet(slugFromItemName(name));
-    const member = findCachedSetMember(key);
-    // Only if nothing else was picked or typed meanwhile.
-    if (!member || selected !== before || query !== name) return;
+    let member: ReturnType<typeof findCachedSetMember> = null;
+    for (const slug of slugCandidatesFromItemName(name)) {
+      await fetchItemSet(slug);
+      member = findCachedSetMember(key);
+      if (member || disposed) break;
+    }
+    // Only if Browse is still open and nothing else was picked or typed meanwhile.
+    if (!member || disposed || selected !== before || query !== name) return;
     pick({
       name: member.name,
       slug: member.slug,
@@ -317,7 +323,7 @@
         thumb: item.thumb ?? member.thumb,
         fallbackSrc: item.gameRef ? (db[item.gameRef]?.imageUrl ?? null) : null,
         quantityInSet: member.quantityInSet,
-        owned: member.isRoot ? 0 : computeOwned(item, parsed).total,
+        owned: member.isRoot ? 0 : ownedSetPart(item, parsed),
         isRoot: member.isRoot,
       };
     });
@@ -407,7 +413,7 @@
       clearOrderBookCache(slug, rank, requestedSubtype);
       result = await fetchItemOrderBookBySlug(slug, { rank, subtype: requestedSubtype });
     }
-    if (token !== requestToken) return;
+    if (token !== requestToken || disposed) return;
 
     loading = false;
     resetAutoRefresh(slug);
@@ -447,6 +453,8 @@
   }
 
   onDestroy(() => {
+    disposed = true;
+    requestToken += 1;
     if (autoRefreshTimer) clearTimeout(autoRefreshTimer);
     if (feedbackTimer) clearTimeout(feedbackTimer);
     if (copiedTimer) clearTimeout(copiedTimer);
