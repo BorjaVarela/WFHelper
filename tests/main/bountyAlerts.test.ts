@@ -18,6 +18,11 @@ import {
 } from "../../src/lib/world/bountyAlerts";
 
 const hex = { syndicate: "The Hex", syndicateKey: "HexSyndicate" };
+// An identifiable bounty no test watches, to prime a board with.
+const primer = {
+  type: "Exterminate",
+  challenge: "/Lotus/Types/Challenges/Vania/VaniaDestroyPropsEasy",
+};
 const safeCracker = {
   type: "Survival",
   challenge: "/Lotus/Types/Challenges/Vania/VaniaSafeCracker",
@@ -90,9 +95,26 @@ describe("collectBountyAlertHits", () => {
     ).toHaveLength(1);
   });
 
+  it("does not let a fallback board with unidentifiable jobs prime the real one", () => {
+    const memory = createBountyAlertMemory();
+    const typeOnly = [
+      {
+        syndicate: "The Hex",
+        syndicateKey: "The Hex",
+        expiry: at(60),
+        jobs: [{ type: "Survival" }],
+      },
+    ];
+    // One poll carries both: the fallback's type-only board, then the oracle's.
+    expect(
+      collectBountyAlertHits([...typeOnly, ...board(at(60), [safeCracker])], alerts, memory, NOW),
+    ).toEqual([]);
+    expect(collectBountyAlertHits(board(at(60), [safeCracker]), alerts, memory, NOW)).toEqual([]);
+  });
+
   it("does not ring again when a board drops out and comes back", () => {
     const memory = createBountyAlertMemory();
-    collectBountyAlertHits(board(at(60), []), alerts, memory, NOW);
+    collectBountyAlertHits(board(at(60), [primer]), alerts, memory, NOW);
     expect(collectBountyAlertHits(board(at(60), [safeCracker]), alerts, memory, NOW)).toHaveLength(
       1,
     );
@@ -102,20 +124,20 @@ describe("collectBountyAlertHits", () => {
 
   it("skips boards without a future expiry, and forgets ended rotations", () => {
     const memory = createBountyAlertMemory();
-    collectBountyAlertHits(board(at(60), []), alerts, memory, NOW);
+    collectBountyAlertHits(board(at(60), [primer]), alerts, memory, NOW);
     for (const expiry of [undefined, "", "soon", at(0), at(-5)]) {
       expect(collectBountyAlertHits(board(expiry, [safeCracker]), alerts, memory, NOW)).toEqual([]);
     }
-    expect(memory.seen.size).toBe(0);
-    collectBountyAlertHits(board(at(60), [safeCracker]), alerts, memory, NOW);
     expect(memory.seen.size).toBe(1);
+    collectBountyAlertHits(board(at(60), [safeCracker]), alerts, memory, NOW);
+    expect(memory.seen.size).toBe(2);
     collectBountyAlertHits([], alerts, memory, NOW + 60 * 60_000);
     expect(memory.seen.size).toBe(0);
   });
 
   it("matches a board sent under its display name", () => {
     const memory = createBountyAlertMemory();
-    collectBountyAlertHits(board(at(60), [], "The Hex"), alerts, memory, NOW);
+    collectBountyAlertHits(board(at(60), [primer], "The Hex"), alerts, memory, NOW);
     const hits = collectBountyAlertHits(
       board(at(60), [safeCracker], "The Hex"),
       alerts,
@@ -133,8 +155,8 @@ describe("collectBountyAlertHits", () => {
       ...board(at(60), [safeCracker], "ZarimanSyndicate"),
       "junk",
     ];
-    collectBountyAlertHits(board(at(60), []), alerts, memory, NOW);
-    collectBountyAlertHits(board(at(60), [], "ZarimanSyndicate"), alerts, memory, NOW);
+    collectBountyAlertHits(board(at(60), [primer]), alerts, memory, NOW);
+    collectBountyAlertHits(board(at(60), [primer], "ZarimanSyndicate"), alerts, memory, NOW);
     expect(collectBountyAlertHits(boards(), alerts, memory, NOW)).toEqual([]);
     expect(collectBountyAlertHits(null, alerts, memory, NOW)).toEqual([]);
   });
@@ -157,7 +179,7 @@ describe("collectBountyAlertHits", () => {
     const ostrons = (expiry: string, jobs: unknown[]) => [
       { syndicate: "Ostrons", syndicateKey: "CetusSyndicate", expiry, jobs },
     ];
-    collectBountyAlertHits(ostrons(at(60), []), rules, memory, NOW);
+    collectBountyAlertHits(ostrons(at(60), [primer]), rules, memory, NOW);
     const [hit] = collectBountyAlertHits(ostrons(at(60), [capture]), rules, memory, NOW);
     expect(formatBountyAlertBody(hit!, () => "Spy Catcher")).toBe("Ostrons: Spy Catcher 5-15");
     expect(formatBountyAlertBody(hit!)).toBe("Ostrons: Capture Bounty 5-15");
@@ -171,6 +193,30 @@ describe("applyBountyAlertChange", () => {
     jobKey: "challenge:X",
     missionType: "Survival",
   };
+
+  it("keeps a free-roam job's title so two jobs of one kind read differently", () => {
+    const titles: Record<string, string> = {
+      "/Jobs/A": "Ancient Healer",
+      "/Jobs/B": "Grineer Base",
+    };
+    const free = { watch: true, syndicateKey: "CetusSyndicate", missionType: "Capture" };
+    let list = applyBountyAlertChange(
+      [],
+      { ...free, jobKey: "job:/Jobs/A", jobType: "/Jobs/A" },
+      (t) => titles[t] ?? null,
+    );
+    list = applyBountyAlertChange(
+      list,
+      { ...free, jobKey: "job:/Jobs/B", jobType: "/Jobs/B" },
+      (t) => titles[t] ?? null,
+    );
+    expect(list.map((a) => a.jobTitle)).toEqual(["Ancient Healer", "Grineer Base"]);
+    expect(normaliseBountyAlerts(list).map((a) => a.jobTitle)).toEqual([
+      "Ancient Healer",
+      "Grineer Base",
+    ]);
+    expect(applyBountyAlertChange([], change, () => "Unused")[0].jobTitle).toBeUndefined();
+  });
 
   it("adds once, removes by identity, and ignores malformed changes", () => {
     const one = applyBountyAlertChange([], change);

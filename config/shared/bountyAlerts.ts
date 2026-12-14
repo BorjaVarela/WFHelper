@@ -11,6 +11,9 @@ export interface BountyAlert {
   challengeDesc?: string;
   /** Free-roam bounties: the job path, so the list names it as the board does. */
   jobType?: string;
+  /** Free-roam bounties: the job's English title, resolved by main when saved,
+   *  so the list can tell two jobs of one kind apart after they rotate out. */
+  jobTitle?: string;
 }
 
 /** One bell press, applied by main to the saved list, so a window holding an
@@ -113,7 +116,7 @@ function levels(value: unknown): [number, number] {
 
 /** What main remembers between polls: which boards it has seen at least once,
  *  and every bounty already shown, until its rotation ends. */
-export interface BountyAlertMemory {
+interface BountyAlertMemory {
   primed: Set<string>;
   seen: Map<string, number>;
 }
@@ -127,8 +130,8 @@ export function createBountyAlertMemory(): BountyAlertMemory {
  *
  * A board's first valid appearance only primes it: starting the app, or a
  * board's source coming back after an outage, never rings for what is already
- * up. A board without a future expiry is skipped, since its rotation cannot be
- * told apart from the next one. Each bounty rings once per rotation, however
+ * up. A board without a future expiry, or without a job that can be
+ * identified, is skipped, since nothing on it can be told apart later. Each bounty rings once per rotation, however
  * often its board drops out and comes back.
  */
 export function collectBountyAlertHits(
@@ -149,13 +152,16 @@ export function collectBountyAlertHits(
     if (!syndicateKey || !Array.isArray(group.jobs)) continue;
     const expiresAt = Date.parse(text(group.expiry));
     if (!Number.isFinite(expiresAt) || expiresAt <= nowMs) continue;
+    const jobs = group.jobs
+      .filter((job): job is BountyJobLike => !!job && typeof job === "object")
+      .map((job) => ({ job, jobKey: bountyJobKey(job) }))
+      .filter((entry): entry is { job: BountyJobLike; jobKey: string } => entry.jobKey !== null);
+    // A fallback source can send a board with no identifiable jobs; it must not
+    // count as the board's first sighting, or the real board would then ring.
+    if (jobs.length === 0) continue;
     const priming = !memory.primed.has(syndicateKey);
     memory.primed.add(syndicateKey);
-    for (const rawJob of group.jobs) {
-      if (!rawJob || typeof rawJob !== "object") continue;
-      const job = rawJob as BountyJobLike;
-      const jobKey = bountyJobKey(job);
-      if (!jobKey) continue;
+    for (const { job, jobKey } of jobs) {
       const seenKey = `${syndicateKey}|${expiresAt}|${jobKey}`;
       if (memory.seen.has(seenKey)) continue;
       memory.seen.set(seenKey, expiresAt);
@@ -192,6 +198,7 @@ export function formatBountyAlertBody(
 export function applyBountyAlertChange(
   alerts: readonly BountyAlert[],
   change: unknown,
+  jobTitle: (jobType: string) => string | null = () => null,
 ): BountyAlert[] {
   if (!change || typeof change !== "object") return [...alerts];
   const c = change as Record<string, unknown>;
@@ -202,6 +209,7 @@ export function applyBountyAlertChange(
   if (alerts.some((alert) => bountyAlertMatches(alert, syndicateKey, jobKey))) return [...alerts];
   const challengeDesc = text(c.challengeDesc);
   const jobType = text(c.jobType);
+  const title = jobType ? jobTitle(jobType) : null;
   return [
     ...alerts,
     {
@@ -211,6 +219,7 @@ export function applyBountyAlertChange(
       missionType: text(c.missionType) || "Bounty",
       ...(challengeDesc ? { challengeDesc } : {}),
       ...(jobType ? { jobType } : {}),
+      ...(title ? { jobTitle: title } : {}),
     },
   ];
 }
@@ -231,6 +240,7 @@ export function normaliseBountyAlerts(value: unknown): BountyAlert[] {
     keys.add(dedupe);
     const challengeDesc = text(r.challengeDesc);
     const jobType = text(r.jobType);
+    const jobTitle = text(r.jobTitle);
     out.push({
       id: text(r.id) || Math.random().toString(36).slice(2, 10),
       syndicateKey,
@@ -238,6 +248,7 @@ export function normaliseBountyAlerts(value: unknown): BountyAlert[] {
       missionType: text(r.missionType) || "Bounty",
       ...(challengeDesc ? { challengeDesc } : {}),
       ...(jobType ? { jobType } : {}),
+      ...(jobTitle ? { jobTitle } : {}),
     });
   }
   return out;

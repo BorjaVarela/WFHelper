@@ -56,6 +56,8 @@ type OverlaySettingsControllerOptions = {
   onToggleOverlayInteractionMode: (source?: string) => void;
   onRivenRescanTrigger: (source?: string) => void;
   configureWarframeLifecycle: (enabled: boolean) => Promise<void>;
+  /** A free-roam job's English title from its path, kept on a new watch. */
+  bountyJobTitle?: (jobType: string) => string | null;
 };
 
 function normalizeHotkey(value: unknown, fallbackHotkey: string): string {
@@ -490,6 +492,7 @@ export function createOverlaySettingsController(options: OverlaySettingsControll
       incoming.bountyAlerts = applyBountyAlertChange(
         ctx.overlaySettings.bountyAlerts ?? [],
         bountyAlertChange,
+        options.bountyJobTitle,
       );
     }
     ctx.overlaySettings = normalizeOverlaySettings({
