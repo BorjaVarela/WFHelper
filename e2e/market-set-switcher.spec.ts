@@ -9,7 +9,7 @@ import {
   setLayoutViewport,
   type ElectronTestHarness,
 } from "./electronTestHarness";
-import { stubWfmPublicGet } from "./wfmPublicStub";
+import { patchWfmPublicFixture, readWfmPublicLog, stubWfmPublicGet } from "./wfmPublicStub";
 
 const MEMBERS = [
   ["banshee_prime_set", "Banshee Prime Set", true, undefined],
@@ -160,6 +160,27 @@ test("a set part switches to the set or another part with one click", async () =
     await search.fill("forma");
     await search.press("Enter");
     await expect(switcher).toHaveCount(0);
+
+    // Leaving Browse while a saved part's set is still loading opens nothing later.
+    await page.reload();
+    await openView(page, "market");
+    await page.locator('[data-tour-tab="browse"]').click();
+    await patchWfmPublicFixture(app, { setHeld: true });
+    await browse
+      .getByRole("button", { name: "Banshee Prime Chassis Blueprint", exact: true })
+      .click();
+    await expect
+      .poll(async () => (await readWfmPublicLog(app)).filter((entry) => entry.startsWith("set:")))
+      .toContain("set:banshee_prime_chassis_blueprint");
+    await page.locator('[data-tour-tab="sell"]').click();
+    await expect(browse).toHaveCount(0);
+    const before = (await readWfmPublicLog(app)).length;
+    await patchWfmPublicFixture(app, { setHeld: false });
+    await page.waitForTimeout(1_500);
+    expect((await readWfmPublicLog(app)).slice(before)).not.toContain(
+      "orders:banshee_prime_chassis_blueprint",
+    );
+    await page.locator('[data-tour-tab="browse"]').click();
 
     // Narrow window at 150% text: the chips wrap instead of spilling out.
     await setFontScale(page, 1.5);
