@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  clearItemSetCache,
+  resetItemSetCacheForTest,
   fetchItemSet,
   getCachedItemSet,
   parseItemSet,
@@ -75,7 +75,7 @@ describe("fetchItemSet", () => {
   let wfmPublicGet: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
-    clearItemSetCache();
+    resetItemSetCacheForTest();
     wfmPublicGet = vi.fn();
     vi.stubGlobal("window", { api: { wfmPublicGet } });
   });

@@ -109,8 +109,8 @@ export function fetchItemSet(slug: string): Promise<ItemSet | null> {
   });
 }
 
-/** Test seam. */
-export function clearItemSetCache(): void {
+/** Drops every cached answer between tests. */
+export function resetItemSetCacheForTest(): void {
   setCache.clear();
   notSetSlugs.clear();
 }
