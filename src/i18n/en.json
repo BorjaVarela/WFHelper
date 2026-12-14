@@ -3062,5 +3062,6 @@
   "settings.bountyNoRules": "No watched bounties yet.",
   "settings.bountyRemoveAlert": "Stop watching this bounty",
   "settings.bountyAlertsMuted": "World state desktop notifications are turned off, so bounty alerts will not show.",
-  "settings.bountyAlertsWebhookOnly": "World state desktop notifications are turned off, so bounty alerts only go to your webhook."
+  "settings.bountyAlertsWebhookOnly": "World state desktop notifications are turned off, so bounty alerts only go to your webhook.",
+  "world.bountyAlertSaveFailed": "Could not save the bounty alert. Try again."
 }

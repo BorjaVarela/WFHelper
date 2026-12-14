@@ -3041,5 +3041,6 @@
   "settings.bountyNoRules": "尚未关注任何赏金。",
   "settings.bountyRemoveAlert": "取消关注此赏金",
   "settings.bountyAlertsMuted": "世界状态的桌面通知已关闭，赏金提醒不会显示。",
-  "settings.bountyAlertsWebhookOnly": "世界状态的桌面通知已关闭，赏金提醒只会发送到你的 Webhook。"
+  "settings.bountyAlertsWebhookOnly": "世界状态的桌面通知已关闭，赏金提醒只会发送到你的 Webhook。",
+  "world.bountyAlertSaveFailed": "无法保存赏金提醒，请重试。"
 }

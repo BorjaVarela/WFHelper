@@ -3042,5 +3042,6 @@
   "settings.bountyNoRules": "Noch keine beobachteten Aufträge.",
   "settings.bountyRemoveAlert": "Diesen Auftrag nicht mehr beobachten",
   "settings.bountyAlertsMuted": "Desktop-Benachrichtigungen für den Weltzustand sind deaktiviert, daher werden keine Auftrags-Alarme angezeigt.",
-  "settings.bountyAlertsWebhookOnly": "Desktop-Benachrichtigungen für den Weltzustand sind deaktiviert, daher gehen Auftrags-Alarme nur an deinen Webhook."
+  "settings.bountyAlertsWebhookOnly": "Desktop-Benachrichtigungen für den Weltzustand sind deaktiviert, daher gehen Auftrags-Alarme nur an deinen Webhook.",
+  "world.bountyAlertSaveFailed": "Der Auftrags-Alarm konnte nicht gespeichert werden. Versuche es erneut."
 }

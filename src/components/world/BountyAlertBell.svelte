@@ -3,6 +3,7 @@
   import { invoke } from "../../lib/ipc.js";
   import { tr } from "../../lib/i18n.js";
   import { log } from "../../lib/log.js";
+  import { addToast } from "../../stores/toasts.js";
   import { bountyAlertChangeFor, findBountyAlert } from "../../lib/world/bountyAlerts.js";
   import { bountyJobKey, type BountyJobLike } from "../../../config/shared/bountyAlerts.js";
 
@@ -27,6 +28,7 @@
       if (saved) applyOverlaySettingsResponse(saved);
     } catch (err) {
       log.warn("[BountyAlerts] could not save the bounty watch:", err);
+      addToast({ level: "error", message: $tr("world.bountyAlertSaveFailed") });
     } finally {
       saving = false;
     }

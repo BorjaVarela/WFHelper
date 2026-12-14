@@ -2822,5 +2822,6 @@
   "settings.bountyNoRules": "관심 의뢰가 아직 없습니다.",
   "settings.bountyRemoveAlert": "이 의뢰 관심 해제",
   "settings.bountyAlertsMuted": "월드 상태 데스크톱 알림이 꺼져 있어 의뢰 알림이 표시되지 않습니다.",
-  "settings.bountyAlertsWebhookOnly": "월드 상태 데스크톱 알림이 꺼져 있어 의뢰 알림은 웹훅으로만 전송됩니다."
+  "settings.bountyAlertsWebhookOnly": "월드 상태 데스크톱 알림이 꺼져 있어 의뢰 알림은 웹훅으로만 전송됩니다.",
+  "world.bountyAlertSaveFailed": "의뢰 알림을 저장하지 못했습니다. 다시 시도하세요."
 }

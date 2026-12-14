@@ -11,6 +11,8 @@
 
   /** How World state notifications are routed now; Settings owns the live copy. */
   export let worldRoute: SourceChannelToggles;
+  /** Whether any webhook has a saved URL; a route with nowhere to go sends nothing. */
+  export let webhookReady: boolean;
 
   let saving = false;
   let error = "";
@@ -19,7 +21,7 @@
   // Bounty alerts ride the World state route: desktop needs both the old World
   // switch and the route's desktop toggle, while a webhook only needs its own.
   $: desktopOff = $overlaySettings.worldNotificationsEnabled === false || !worldRoute.native;
-  $: delivery = !desktopOff ? "desktop" : worldRoute.webhook ? "webhook" : "none";
+  $: delivery = !desktopOff ? "desktop" : worldRoute.webhook && webhookReady ? "webhook" : "none";
 
   const chip =
     "inline-flex items-center rounded-full py-0.5 px-2 text-xs font-semibold border border-border bg-surface-hover text-text-secondary";
@@ -70,7 +72,7 @@
             <span class={chip}
               >{worldLabel(
                 $worldLabels,
-                titleCase(alert.missionType),
+                alert.jobTitle ?? titleCase(alert.missionType),
                 alert.jobType ?? alert.missionType,
               )}</span
             >

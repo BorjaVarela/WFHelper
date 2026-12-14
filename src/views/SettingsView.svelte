@@ -1221,6 +1221,7 @@
           <SettingsSection>
             <BountyAlerts
               worldRoute={channelState?.sources.worldState ?? DEFAULT_SOURCE_CHANNELS.worldState}
+              webhookReady={Object.values(channelState?.webhooks ?? {}).some((w) => w.configured)}
             />
           </SettingsSection>
         </div>
