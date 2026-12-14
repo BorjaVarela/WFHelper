@@ -148,6 +148,19 @@ test("a set part switches to the set or another part with one click", async () =
     await expect(browse.locator("h3")).toHaveText(/Banshee Prime Chassis Blueprint/i);
     await expect(chip("banshee_prime_chassis_blueprint")).toHaveAttribute("aria-pressed", "true");
 
+    // After a restart the set cache is empty; the saved name still reopens it.
+    await page.reload();
+    await openView(page, "market");
+    await page.locator('[data-tour-tab="browse"]').click();
+    await browse
+      .getByRole("button", { name: "Banshee Prime Chassis Blueprint", exact: true })
+      .click();
+    await expect(browse.locator("h3")).toHaveText(/Banshee Prime Chassis Blueprint/i);
+    await expect(chip("banshee_prime_chassis_blueprint")).toHaveAttribute("aria-pressed", "true");
+    await search.fill("forma");
+    await search.press("Enter");
+    await expect(switcher).toHaveCount(0);
+
     // Narrow window at 150% text: the chips wrap instead of spilling out.
     await setFontScale(page, 1.5);
     await setLayoutViewport(page, 360, 800);
