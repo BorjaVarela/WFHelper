@@ -26,7 +26,40 @@ async function visibleNames(page: ElectronTestHarness["page"]): Promise<string[]
     .evaluateAll((els) => els.map((el) => el.textContent?.trim() ?? ""));
 }
 
+type Page = ElectronTestHarness["page"];
+
+async function setViewMode(page: Page, mode: "cards" | "list"): Promise<void> {
+  await openView(page, "settings");
+  await page.locator('[data-tour-tab="appearance"]').click();
+  await page.locator('[data-appearance-tab="theme"]').click();
+  await page.locator(`[data-inventory-view-mode] [data-segment-value="${mode}"]`).click();
+  await openView(page, "inventory");
+}
+
+/** The tests share one app, so each starts by choosing its own ownership, set and view. */
+async function showMods(
+  page: Page,
+  {
+    ownership,
+    set = "",
+    mode = "cards",
+  }: { ownership: string; set?: string; mode?: "cards" | "list" },
+): Promise<void> {
+  await setViewMode(page, mode);
+  await page.locator('[data-tour-tab="mods"]').click();
+  await expect(page.locator("[data-mod-collection-bar]")).toBeVisible({ timeout: 15_000 });
+  const clear = page.locator("[data-mod-filter-clear]");
+  if ((await clear.count()) > 0) await clear.click();
+  await page.locator(`[data-mod-group="collection"] [data-segment-value="${ownership}"]`).click();
+  await expect(
+    page.locator(`[data-mod-group="collection"] [data-segment-value="${ownership}"]`),
+  ).toHaveAttribute("aria-pressed", "true");
+  if (set) await page.locator('[data-mod-filter="set"]').selectOption(set);
+}
+
 test.describe("Inventory mod collection", () => {
+  // One Electron app serves every test, so they run in order.
+  test.describe.configure({ mode: "serial" });
   test.setTimeout(180_000);
 
   let harness: ElectronTestHarness | undefined;
@@ -34,10 +67,6 @@ test.describe("Inventory mod collection", () => {
   test.beforeAll(async () => {
     harness = await launchElectronTestHarness("wfh-mod-collection-", { inventory: inventory() });
     await harness.page.locator('#sidebar [data-view="inventory"]').click();
-    await harness.page.locator('[data-tour-tab="mods"]').click();
-    await expect(harness.page.locator("[data-mod-collection-bar]")).toBeVisible({
-      timeout: 15_000,
-    });
   });
 
   test.afterAll(async () => {
@@ -46,6 +75,7 @@ test.describe("Inventory mod collection", () => {
 
   test("groups the mod filters under labelled headings", async () => {
     const page = harness!.page;
+    await showMods(page, { ownership: "owned" });
     for (const group of ["collection", "mod", "source"]) {
       await expect(page.locator(`[data-mod-group="${group}"] legend`)).toBeVisible();
     }
@@ -53,6 +83,7 @@ test.describe("Inventory mod collection", () => {
 
   test("lists only owned mods until the collection widens", async () => {
     const page = harness!.page;
+    await showMods(page, { ownership: "owned" });
     await expect
       .poll(async () => (await visibleNames(page)).sort())
       .toEqual(["Serration", "Synth Deconstruct"]);
@@ -62,8 +93,7 @@ test.describe("Inventory mod collection", () => {
     browserName: _browserName,
   }, testInfo) => {
     const page = harness!.page;
-    await page.locator('[data-segment-value="all"]').click();
-    await page.locator('[data-mod-filter="set"]').selectOption("Synth");
+    await showMods(page, { ownership: "all", set: "Synth" });
 
     await expect
       .poll(async () => (await visibleNames(page)).sort())
@@ -80,7 +110,7 @@ test.describe("Inventory mod collection", () => {
       .toBe(true);
     await page.screenshot({ path: testInfo.outputPath("mod-collection-synth.png") });
 
-    await page.locator('[data-segment-value="missing"]').click();
+    await page.locator('[data-mod-group="collection"] [data-segment-value="missing"]').click();
     await expect
       .poll(async () => (await visibleNames(page)).sort())
       .toEqual(["Synth Charge", "Synth Fiber", "Synth Reflex"]);
@@ -88,6 +118,7 @@ test.describe("Inventory mod collection", () => {
 
   test("source and planet narrow the list, and Clear resets them", async () => {
     const page = harness!.page;
+    await showMods(page, { ownership: "all", set: "Synth" });
     await page.locator('[data-mod-filter="source"]').selectOption("bounty");
     await page.locator('[data-mod-filter="place"]').selectOption("Venus");
     const names = await visibleNames(page);
@@ -102,7 +133,7 @@ test.describe("Inventory mod collection", () => {
 
   test("a missing mod opens its details, drop locations included", async () => {
     const page = harness!.page;
-    await page.locator('[data-mod-filter="set"]').selectOption("Synth");
+    await showMods(page, { ownership: "all", set: "Synth" });
     const card = page.locator(".item-card").filter({ hasText: "Synth Reflex" });
     await card.hover();
     await card.locator(".expand-link").click();
@@ -118,30 +149,22 @@ test.describe("Inventory mod collection", () => {
     browserName: _browserName,
   }, testInfo) => {
     const page = harness!.page;
-    const setMode = async (mode: "cards" | "list") => {
-      await openView(page, "settings");
-      await page.locator('[data-tour-tab="appearance"]').click();
-      await page.locator('[data-appearance-tab="theme"]').click();
-      await page.locator(`[data-inventory-view-mode] [data-segment-value="${mode}"]`).click();
-      await openView(page, "inventory");
-    };
-    await setMode("list");
+    await showMods(page, { ownership: "all", set: "Synth", mode: "list" });
     await expect(page.locator("[data-inventory-list]")).toBeVisible({ timeout: 15_000 });
     await expect(page.locator("[data-owned-zero]")).toHaveCount(3);
     await page.screenshot({ path: testInfo.outputPath("mod-collection-list.png") });
-    await setMode("cards");
-    await page.locator("[data-mod-filter-clear]").click();
+    await setViewMode(page, "cards");
   });
 
   test("the choice survives a reload", async () => {
     const page = harness!.page;
+    await showMods(page, { ownership: "missing" });
     await page.reload();
     await expect(page.locator("#sidebar")).toBeVisible({ timeout: 90_000 });
     await page.locator('#sidebar [data-view="inventory"]').click();
-    await expect(page.locator('[data-segment-value="missing"]')).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await page.locator('[data-segment-value="owned"]').click();
+    await page.locator('[data-tour-tab="mods"]').click();
+    await expect(
+      page.locator('[data-mod-group="collection"] [data-segment-value="missing"]'),
+    ).toHaveAttribute("aria-pressed", "true");
   });
 });
