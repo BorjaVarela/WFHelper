@@ -204,6 +204,7 @@ describe("scanBufferForAuthz + bestAuthz", () => {
       missingNonce: 1,
       emptyNonce: 1,
       nonceTooLong: 1,
+      jsonNonceHits: 0,
     });
   });
 
@@ -235,5 +236,71 @@ describe("scanBufferForAuthz + bestAuthz", () => {
         ]),
       ),
     ).toEqual({ authz: leader, hits: 3, ambiguous: false });
+  });
+});
+
+describe("scanBufferForAuthz login JSON extractor", () => {
+  const OTHER = "fedcba987654321012345678";
+  const scan = (text: string) => {
+    const counts = new Map<string, number>();
+    const diagnostics = createAuthzScanDiagnostics();
+    scanBufferForAuthz(Buffer.from(text, "latin1"), counts, diagnostics);
+    return { counts, diagnostics };
+  };
+
+  it("extracts a bare Nonce with the id after it", () => {
+    const { counts, diagnostics } = scan(
+      `{"CrossSaveOriginalAccountId":"${ACC}","Nonce":1234567890123456789,"BuildLabel":"x","id":"${ACC}"}`,
+    );
+    expect([...counts]).toEqual([[`?accountId=${ACC}&nonce=1234567890123456789`, 1]]);
+    expect(diagnostics.jsonNonceHits).toBe(1);
+  });
+
+  it("accepts a quoted Nonce", () => {
+    const { counts } = scan(`{"Nonce":"42","id":"${ACC}"}`);
+    expect(counts.get(`?accountId=${ACC}&nonce=42`)).toBe(1);
+  });
+
+  it("finds an id ~800 bytes after the Nonce", () => {
+    const { counts } = scan(`{"Nonce":42,"pad":"${"x".repeat(780)}","id":"${ACC}"}`);
+    expect(counts.get(`?accountId=${ACC}&nonce=42`)).toBe(1);
+  });
+
+  it("ignores presence JSON without a Nonce", () => {
+    const { counts, diagnostics } = scan(`{"s":{"id":"${ACC}","n":"x"}}`);
+    expect(counts.size).toBe(0);
+    expect(diagnostics.jsonNonceHits).toBe(0);
+  });
+
+  it("prefers the id vouched for by an AccountId field over a stray one", () => {
+    const { counts } = scan(
+      `{"s":{"id":"${OTHER}"}} {"AccountId":"${ACC}","Nonce":7,"id":"${ACC}"}`,
+    );
+    expect([...counts.keys()]).toEqual([`?accountId=${ACC}&nonce=7`]);
+  });
+
+  it("refuses two unconfirmed ids", () => {
+    const { counts } = scan(`{"id":"${OTHER}"} {"Nonce":7,"id":"${ACC}"}`);
+    expect(counts.size).toBe(0);
+  });
+
+  it("rejects a nonce above 24 digits or cut by the buffer end", () => {
+    expect(scan(`{"Nonce":${"1".repeat(25)},"id":"${ACC}"}`).counts.size).toBe(0);
+    expect(scan(`{"id":"${ACC}","Nonce":12`).counts.size).toBe(0);
+  });
+
+  it("matches the same session as the legacy querystring so counts add up", () => {
+    const { counts } = scan(`${VALID} {"Nonce":1712345678901,"id":"${ACC}"}`);
+    expect(counts.get(VALID)).toBe(2);
+  });
+
+  it("still sees a Nonce whose id lies in the chunk overlap", () => {
+    // Chunk B starts 4096 bytes before the end of chunk A; the Nonce sits
+    // just inside that overlap, so B alone still carries Nonce and id.
+    const text = `{"Nonce":99,"id":"${ACC}"}`;
+    const chunkB = Buffer.from("x".repeat(4000) + text, "latin1");
+    const counts = new Map<string, number>();
+    scanBufferForAuthz(chunkB, counts);
+    expect(counts.get(`?accountId=${ACC}&nonce=99`)).toBe(1);
   });
 });

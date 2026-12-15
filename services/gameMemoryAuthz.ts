@@ -7,11 +7,18 @@ const log = withScope("gameMemory");
 
 const ACCOUNT_ID_MARKERS = [Buffer.from("?accountId="), Buffer.from("&accountId=")] as const;
 const CHUNK = 16 * 1024 * 1024;
-// An auth string is <70 bytes; overlap chunks so a match can't split across them.
-const OVERLAP = 256;
+// Overlap chunks so a match can't split across them: the JSON extractor needs
+// its +-JSON_ID_WINDOW account-id window, the querystring only ~70 bytes.
+const OVERLAP = 4096;
 const ACCOUNT_ID_LEN = 24; // DE account ids are 24-hex Mongo ObjectIds
 const NONCE_SEP = "&nonce=";
 const MAX_NONCE_DIGITS = 24;
+// The login response JSON outlives the querystring: `"Nonce":123` with the
+// account id (`"id":"<hex>"`) within a few KB on either side.
+const JSON_NONCE_MARKER = Buffer.from('"Nonce":');
+const JSON_ID_WINDOW = 4096;
+const JSON_ID_RE = /"id":"([0-9a-f]{24})"/gi;
+const JSON_ACCOUNT_ID_RE = /"(?:CrossSaveOriginalAccountId|AccountId)":"([0-9a-f]{24})"/gi;
 // start-end perms offset dev inode [pathname]
 const MAPS_LINE = /^([0-9a-f]+)-([0-9a-f]+) (\S{4}) \S+ \S+ +\S+(?:\s+(.*))?$/;
 const MAX_REGION_BYTES = 4 * 1024 * 1024 * 1024; // reserve guard, never a real heap
@@ -22,11 +29,13 @@ interface AuthzScanDiagnostics {
   missingNonce: number;
   emptyNonce: number;
   nonceTooLong: number;
+  /** `"Nonce":` hits from the login-JSON extractor, matched or not. */
+  jsonNonceHits: number;
 }
 
 type AuthzParseResult =
   | { authz: string; rejection: null }
-  | { authz: null; rejection: keyof AuthzScanDiagnostics };
+  | { authz: null; rejection: Exclude<keyof AuthzScanDiagnostics, "jsonNonceHits"> };
 
 export function createAuthzScanDiagnostics(): AuthzScanDiagnostics {
   return {
@@ -35,6 +44,7 @@ export function createAuthzScanDiagnostics(): AuthzScanDiagnostics {
     missingNonce: 0,
     emptyNonce: 0,
     nonceTooLong: 0,
+    jsonNonceHits: 0,
   };
 }
 
@@ -90,6 +100,34 @@ export function parseAuthzAt(
   return tally(parseAuthzCandidate(view, at, marker.length), diagnostics);
 }
 
+/** Parse the login-JSON nonce at `at` (a `"Nonce":` hit) plus its nearby account id. */
+function parseJsonAuthzAt(view: Buffer, at: number): string | null {
+  let p = at + JSON_NONCE_MARKER.length;
+  if (view[p] === 0x22) p++; // tolerate a quoted nonce
+  const digitsStart = p;
+  while (p < view.length && view[p] >= 0x30 && view[p] <= 0x39) p++;
+  const digits = p - digitsStart;
+  if (digits === 0 || digits > MAX_NONCE_DIGITS || p >= view.length) return null;
+  const nonce = view.toString("latin1", digitsStart, p);
+
+  const window = view.toString(
+    "latin1",
+    Math.max(0, at - JSON_ID_WINDOW),
+    Math.min(view.length, p + JSON_ID_WINDOW),
+  );
+  const ids = new Set<string>();
+  for (const m of window.matchAll(JSON_ID_RE)) ids.add(m[1].toLowerCase());
+  if (ids.size === 0) return null;
+  const confirmed = [...window.matchAll(JSON_ACCOUNT_ID_RE)]
+    .map((m) => m[1].toLowerCase())
+    .filter((id) => ids.has(id));
+  // Presence JSON drags other ids into the window: only a unique id, or one an
+  // explicit AccountId field vouches for, is safe.
+  const pool = confirmed.length > 0 ? new Set(confirmed) : ids;
+  if (pool.size !== 1) return null;
+  return `?accountId=${[...pool][0]}&nonce=${nonce}`;
+}
+
 export function scanBufferForAuthz(
   view: Buffer,
   counts: Map<string, number>,
@@ -106,6 +144,13 @@ export function scanBufferForAuthz(
       if (authz !== null) counts.set(authz, (counts.get(authz) ?? 0) + 1);
       idx += marker.length;
     }
+  }
+  let idx = 0;
+  while ((idx = view.indexOf(JSON_NONCE_MARKER, idx)) !== -1) {
+    if (diagnostics) diagnostics.jsonNonceHits += 1;
+    const authz = parseJsonAuthzAt(view, idx);
+    if (authz !== null) counts.set(authz, (counts.get(authz) ?? 0) + 1);
+    idx += JSON_NONCE_MARKER.length;
   }
   return markerHits;
 }
@@ -202,7 +247,7 @@ function* scannableRegions(lines: string[], widen: boolean): Generator<Scannable
   }
 }
 
-function findWarframePid(): number | null {
+export function findWarframePid(): number | null {
   let entries: string[];
   try {
     entries = fs.readdirSync("/proc");
@@ -318,7 +363,7 @@ export async function readGameAuthz(): Promise<AuthzResult> {
     // Same breakdown the Windows scan reports: markers with no usable string
     // means the shape changed, no markers at all means we looked in the wrong place.
     log.warn(
-      `No auth crumbs found: markers=${markerHits}, scanned=${scanned}, ` +
+      `No auth crumbs found: markers=${markerHits}, nonceHits=${diagnostics.jsonNonceHits}, scanned=${scanned}, ` +
         `rejects=${JSON.stringify(diagnostics)}`,
     );
     return { authz: null, reason: "crumbs-not-found" };

@@ -8,7 +8,7 @@ import { app } from "electron";
 
 import type { HelperRunReason, HelperStatus } from "../config/shared/apiHelperTypes";
 import type { DownloadStage } from "../config/shared/statsTypes";
-import { readGameAuthz } from "./gameMemoryAuthz";
+import { findWarframePid, readGameAuthz } from "./gameMemoryAuthz";
 import { readGameAuthzWin } from "./gameMemoryWin";
 import * as codexProfile from "./codexProfile";
 import { resolveEeLogPath } from "./eeLogPath";
@@ -277,11 +277,57 @@ export function getStatus(): HelperStatus {
   };
 }
 
+/** Last authz that ended in a successful fetch, tied to the game process it came from. */
+let _cachedAuth: { authz: string; pid: number } | null = null;
+
+/** HTTP rejection from the inventory API, so callers can tell bad auth from other failures. */
+class InventoryHttpError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+function isAuthRejection(err: unknown): boolean {
+  return err instanceof InventoryHttpError && (err.status === 401 || err.status === 403);
+}
+
 /** Run the helper without showing a console window. */
 // Linux: skip the external ELF entirely - read the auth query from game memory
 // and reuse the same inventory fetch as Windows.
 async function runOnceLinux(): Promise<boolean> {
   _running = true;
+  const dir = getHelperDir();
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+  } catch {
+    // dir already exists or cannot be created - fetch will surface any write error
+  }
+  const dest = path.join(dir, "inventory.json");
+
+  // The marker only sits in game memory shortly after login, but the authz
+  // stays valid for the whole session, so try the last good one first and
+  // skip the multi-GB scan while it works.
+  const pid = findWarframePid();
+  if (_cachedAuth && _cachedAuth.pid !== pid) _cachedAuth = null;
+  if (_cachedAuth) {
+    log.info("Reusing cached auth (skipping game memory scan)");
+    try {
+      await fetchInventoryWithAuthz(_cachedAuth.authz, dest);
+      return settleRun(true);
+    } catch (err) {
+      if (isAuthRejection(err)) {
+        log.warn("Cached auth rejected - rescanning game memory");
+        _cachedAuth = null;
+      } else {
+        log.error("Inventory fetch failed:", err instanceof Error ? err.message : String(err));
+        return settleRun(false);
+      }
+    }
+  }
+
   log.info("Reading inventory auth from game memory...");
 
   const result = await readGameAuthz().catch((err) => {
@@ -306,14 +352,9 @@ async function runOnceLinux(): Promise<boolean> {
   }
 
   log.info(`Auth acquired from game memory (${result.reason})`);
-  const dir = getHelperDir();
   try {
-    fs.mkdirSync(dir, { recursive: true });
-  } catch {
-    // dir already exists or cannot be created - fetch will surface any write error
-  }
-  try {
-    await fetchInventoryWithAuthz(result.authz, path.join(dir, "inventory.json"));
+    await fetchInventoryWithAuthz(result.authz, dest);
+    if (pid) _cachedAuth = { authz: result.authz, pid };
     return settleRun(true);
   } catch (err) {
     log.error("Inventory fetch failed:", err instanceof Error ? err.message : String(err));
@@ -513,6 +554,9 @@ async function fetchInventoryWithAuthz(authz: string, destPath: string): Promise
     Accept: "application/json,*/*",
   };
   let lastErr: unknown = null;
+  // A 401/403 from any host means the authz is bad, even if the other host
+  // then fails with 5xx or a timeout; don't let that mask it.
+  let authErr: InventoryHttpError | null = null;
   for (const host of hosts) {
     const url = `https://${host}/api/inventory.php${authz}`;
     try {
@@ -523,14 +567,18 @@ async function fetchInventoryWithAuthz(authz: string, destPath: string): Promise
         log.info(`Inventory fetched from ${host} (${res.body.length} bytes)`);
         return;
       }
-      lastErr = new Error(`${host} returned HTTP ${res.statusCode} (${res.body.length} bytes)`);
+      lastErr = new InventoryHttpError(
+        `${host} returned HTTP ${res.statusCode} (${res.body.length} bytes)`,
+        res.statusCode,
+      );
+      if (isAuthRejection(lastErr)) authErr ??= lastErr as InventoryHttpError;
       log.warn(String(lastErr));
     } catch (err) {
       lastErr = err;
       log.warn(`${host} request error:`, err instanceof Error ? err.message : String(err));
     }
   }
-  throw lastErr ?? new Error("All inventory hosts failed");
+  throw authErr ?? lastErr ?? new Error("All inventory hosts failed");
 }
 
 /** Preserve the inventory mtime cooldown across restarts.
