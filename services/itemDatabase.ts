@@ -13,6 +13,7 @@ import { normalizeWfmSlug } from "../config/shared/wfm";
 import type { MarketAcquisition } from "../config/shared/marketAcquisition";
 import { WIKI_ITEM_ART } from "../config/shared/wikiItemArt";
 import { WIKI_MOD_ART, WIKI_MOD_ART_BY_NAME } from "../config/shared/wikiModArt";
+import { buildModInfo, type ModInfo } from "../config/shared/modInfo";
 import { readPepDict, readPepExport, readWfcdItems, type WfcdItem } from "./bundledGameData";
 import { isRelicVaulted } from "./relicVaulting";
 import { getGameLocale, isLocalizingNames, localizeName } from "./gameLocale";
@@ -206,6 +207,7 @@ interface ItemEntry extends MarketAcquisition {
   drops?: DropEntry[];
   isBuildComponent?: boolean;
   componentOf?: string;
+  mod?: ModInfo;
 }
 
 let itemsByUniqueName: Record<string, ItemEntry> = {};
@@ -436,6 +438,8 @@ function loadWfcdItems(): number {
         ducats: wfcdRootDucats,
         _source: "wfcd",
       };
+      const modInfo = buildModInfo(item);
+      if (modInfo) wfcdEntry.mod = modInfo;
 
       wfcdItemsByUniqueName[item.uniqueName] = wfcdEntry;
 
@@ -620,6 +624,7 @@ function loadWfcdItems(): number {
           existing.masterable = item.masterable;
         }
         existing.components = item.components || [];
+        if (modInfo) existing.mod = modInfo;
         if (!existing.productCategory && item.productCategory) {
           existing.productCategory = item.productCategory;
         }
@@ -1194,6 +1199,7 @@ export function getRendererLookup(): Record<string, RendererItemEntry> {
       })),
       drops: (item.drops || []).slice(0, 20).map(toRendererDrop),
       wikiaUrl: item.wikiaUrl || null,
+      ...(item.mod ? { mod: item.mod } : {}),
       ...(recipesByResultType[key] ? { recipe: recipesByResultType[key] } : {}),
       ...(reusableBlueprints.has(key) ? { reusableBlueprint: true } : {}),
       ...(resultTypeByBlueprint[key] && itemsByUniqueName[resultTypeByBlueprint[key]]

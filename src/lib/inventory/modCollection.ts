@@ -1,0 +1,257 @@
+import type { ItemDbEntry, ParsedItem } from "../../types/inventory.js";
+import type { MessageKey } from "../i18n.js";
+import { buildParsedItemFromDb } from "../parsedItemFromDb.js";
+import {
+  MOD_SOURCE_KINDS,
+  PLACE_TAG_PREFIX,
+  type ModInfo,
+  type ModSourceKind,
+} from "../../../config/shared/modInfo.js";
+
+export type ModOwnership = "owned" | "all" | "missing";
+
+export interface ModCollectionFilters {
+  ownership: ModOwnership;
+  /** "" means any; otherwise a ModSlot. */
+  slot: string;
+  rarity: string;
+  set: string;
+  /** "" means any; otherwise a ModSourceKind. */
+  source: string;
+  place: string;
+}
+
+export const DEFAULT_MOD_FILTERS: ModCollectionFilters = {
+  ownership: "owned",
+  slot: "",
+  rarity: "",
+  set: "",
+  source: "",
+  place: "",
+};
+
+export const MOD_SLOTS = [
+  "warframe",
+  "aura",
+  "primary",
+  "shotgun",
+  "secondary",
+  "melee",
+  "stance",
+  "companion",
+  "archwing",
+  "necramech",
+  "parazon",
+  "kdrive",
+  "railjack",
+  "other",
+] as const;
+type ModSlot = (typeof MOD_SLOTS)[number];
+
+export const MOD_SLOT_LABEL_KEYS: Record<ModSlot, MessageKey> = {
+  warframe: "mods.slot.warframe",
+  aura: "mods.slot.aura",
+  primary: "mods.slot.primary",
+  shotgun: "mods.slot.shotgun",
+  secondary: "mods.slot.secondary",
+  melee: "mods.slot.melee",
+  stance: "mods.slot.stance",
+  companion: "mods.slot.companion",
+  archwing: "mods.slot.archwing",
+  necramech: "mods.slot.necramech",
+  parazon: "mods.slot.parazon",
+  kdrive: "mods.slot.kdrive",
+  railjack: "mods.slot.railjack",
+  other: "mods.slot.other",
+};
+
+export const MOD_RARITIES = ["Common", "Uncommon", "Rare", "Legendary"] as const;
+
+export const MOD_RARITY_LABEL_KEYS: Record<(typeof MOD_RARITIES)[number], MessageKey> = {
+  Common: "mods.rarity.common",
+  Uncommon: "mods.rarity.uncommon",
+  Rare: "mods.rarity.rare",
+  Legendary: "mods.rarity.legendary",
+};
+
+export const MOD_SOURCE_LABEL_KEYS: Record<ModSourceKind, MessageKey> = {
+  enemy: "mods.source.enemy",
+  mission: "mods.source.mission",
+  bounty: "world.bounties",
+  syndicate: "mods.source.syndicate",
+};
+
+export { MOD_SOURCE_KINDS };
+
+const SLOT_BY_TYPE: Record<string, ModSlot> = {
+  "Warframe Mod": "warframe",
+  "Primary Mod": "primary",
+  "Shotgun Mod": "shotgun",
+  "Secondary Mod": "secondary",
+  "Melee Mod": "melee",
+  "Stance Mod": "stance",
+  "Posture Mod": "stance",
+  "Companion Mod": "companion",
+  "Archwing Mod": "archwing",
+  "Arch-Gun Mod": "archwing",
+  "Arch-Melee Mod": "archwing",
+  "Necramech Mod": "necramech",
+  "Parazon Mod": "parazon",
+  "K-Drive Mod": "kdrive",
+  "Railjack Mod": "railjack",
+  "Plexus Mod": "railjack",
+};
+
+export function modSlotOf(entry: Pick<ItemDbEntry, "type" | "mod"> | undefined): ModSlot {
+  if (!entry) return "other";
+  if (entry.mod?.compat === "AURA") return "aura";
+  return SLOT_BY_TYPE[entry.type ?? ""] ?? "other";
+}
+
+/** Rank-split rows key as `<uniqueName>#r<rank>m<max>`; the database knows the bare name. */
+export function modDbKey(internalName: string): string {
+  const hash = internalName.indexOf("#");
+  return hash < 0 ? internalName : internalName.slice(0, hash);
+}
+
+function isCollectionMod(entry: ItemDbEntry | undefined): entry is ItemDbEntry & { mod: ModInfo } {
+  return entry?.mod != null && (entry.category === "Mods" || entry.category === "Mod");
+}
+
+/** Every collectable mod the account owns no copy of, one row each, as owned-count-0 items. */
+export function buildMissingModItems(
+  itemDb: Record<string, ItemDbEntry>,
+  ownedMods: ReadonlyArray<Pick<ParsedItem, "internalName" | "name">>,
+): ParsedItem[] {
+  const ownedKeys = new Set(ownedMods.map((item) => modDbKey(item.internalName)));
+  // Conclave and beginner copies share a card name; owning either covers the card.
+  const seenNames = new Set(ownedMods.map((item) => item.name.toLowerCase()));
+  const noOwnership = new Map<string, number>();
+  const missing: ParsedItem[] = [];
+  const entries = Object.entries(itemDb)
+    .filter((pair): pair is [string, ItemDbEntry & { mod: ModInfo }] => isCollectionMod(pair[1]))
+    // Tradable copy first, so a same-name duplicate keeps the one with a market.
+    .sort(([, a], [, b]) => Number(b.tradable === true) - Number(a.tradable === true));
+  for (const [uniqueName, entry] of entries) {
+    const name = (entry.name ?? "").trim();
+    if (!name || ownedKeys.has(uniqueName)) continue;
+    const nameKey = name.toLowerCase();
+    if (seenNames.has(nameKey)) continue;
+    seenNames.add(nameKey);
+    const maxRank = entry.mod.maxRank ?? 0;
+    missing.push({
+      ...buildParsedItemFromDb(uniqueName, entry, noOwnership),
+      ...(entry.cardArt ? { cardArt: true as const } : {}),
+      category: "mods",
+      categoryLabel: "Mod",
+      maxRank,
+      amount: 0,
+      combinedAmount: 0,
+      inventoryGroup: "mods",
+      partType: entry.isPrime ? "prime" : "normal",
+      ducats: null,
+      keywords: ["missing"],
+      inventoryKey: `${uniqueName}#missing`,
+    });
+  }
+  return missing;
+}
+
+export function matchesModFilters(
+  item: Pick<ParsedItem, "internalName" | "amount">,
+  itemDb: Record<string, ItemDbEntry>,
+  filters: ModCollectionFilters,
+): boolean {
+  const owned = (item.amount ?? 0) > 0;
+  if (filters.ownership === "owned" && !owned) return false;
+  if (filters.ownership === "missing" && owned) return false;
+  const entry = itemDb[modDbKey(item.internalName)];
+  const mod = entry?.mod;
+  if (filters.slot && modSlotOf(entry) !== filters.slot) return false;
+  if (filters.rarity && mod?.rarity !== filters.rarity) return false;
+  if (filters.set && mod?.set !== filters.set) return false;
+  if (filters.source && !mod?.sources.includes(filters.source)) return false;
+  if (filters.place && !mod?.sources.includes(`${PLACE_TAG_PREFIX}${filters.place}`)) return false;
+  return true;
+}
+
+/** Filters other than ownership: what the "Clear" button resets and the badge counts. */
+export function countActiveModFilters(filters: ModCollectionFilters): number {
+  return [filters.slot, filters.rarity, filters.set, filters.source, filters.place].filter(Boolean)
+    .length;
+}
+
+export interface ModFilterOptions {
+  sets: string[];
+  places: string[];
+}
+
+export function modFilterOptions(itemDb: Record<string, ItemDbEntry>): ModFilterOptions {
+  const sets = new Set<string>();
+  const places = new Set<string>();
+  for (const entry of Object.values(itemDb)) {
+    if (!isCollectionMod(entry)) continue;
+    if (entry.mod.set) sets.add(entry.mod.set);
+    for (const tag of entry.mod.sources) {
+      if (tag.startsWith(PLACE_TAG_PREFIX)) places.add(tag.slice(PLACE_TAG_PREFIX.length));
+    }
+  }
+  const byName = (a: string, b: string): number => a.localeCompare(b);
+  return { sets: [...sets].sort(byName), places: [...places].sort(byName) };
+}
+
+export interface ModSetProgress {
+  set: string;
+  owned: number;
+  total: number;
+}
+
+/** Distinct cards of one set the account holds, for the "Synth 2/4" line. */
+export function modSetProgress(
+  set: string,
+  itemDb: Record<string, ItemDbEntry>,
+  ownedMods: ReadonlyArray<Pick<ParsedItem, "internalName" | "amount">>,
+): ModSetProgress {
+  const members = new Set<string>();
+  for (const entry of Object.values(itemDb)) {
+    if (isCollectionMod(entry) && entry.mod.set === set && entry.name) {
+      members.add(entry.name.toLowerCase());
+    }
+  }
+  const owned = new Set<string>();
+  for (const item of ownedMods) {
+    if ((item.amount ?? 0) <= 0) continue;
+    const entry = itemDb[modDbKey(item.internalName)];
+    if (isCollectionMod(entry) && entry.mod.set === set && entry.name) {
+      owned.add(entry.name.toLowerCase());
+    }
+  }
+  return { set, owned: owned.size, total: members.size };
+}
+
+export function parseModFilters(raw: string | null): ModCollectionFilters {
+  if (!raw) return { ...DEFAULT_MOD_FILTERS };
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return { ...DEFAULT_MOD_FILTERS };
+    const record = parsed as Record<string, unknown>;
+    const text = (key: keyof ModCollectionFilters): string =>
+      typeof record[key] === "string" ? (record[key] as string) : "";
+    const ownership = record.ownership;
+    return {
+      ownership:
+        ownership === "all" || ownership === "missing" || ownership === "owned"
+          ? ownership
+          : "owned",
+      slot: (MOD_SLOTS as readonly string[]).includes(text("slot")) ? text("slot") : "",
+      rarity: (MOD_RARITIES as readonly string[]).includes(text("rarity")) ? text("rarity") : "",
+      set: text("set"),
+      source: (MOD_SOURCE_KINDS as readonly string[]).includes(text("source"))
+        ? text("source")
+        : "",
+      place: text("place"),
+    };
+  } catch {
+    return { ...DEFAULT_MOD_FILTERS };
+  }
+}

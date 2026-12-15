@@ -329,7 +329,11 @@
               </span>
             </td>
             <td
-              class="border-b border-border/50 px-2 py-1 text-right font-semibold text-success tabular-nums"
+              class="border-b border-border/50 px-2 py-1 text-right font-semibold tabular-nums {(item.amount ??
+                0) > 0 || item.inventoryGroup === 'incomplete_sets'
+                ? 'text-success'
+                : 'text-text-muted'}"
+              data-owned-zero={(item.amount ?? 0) === 0 ? "" : undefined}
             >
               {ownedLabel(item, $locale)}{#if reserved}<span
                   class="ml-1 text-xs text-warning"

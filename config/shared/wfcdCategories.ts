@@ -75,6 +75,14 @@ export const WFCD_ROW_FIELDS: FieldSpec = {
   tags: true,
   ducats: true,
   drops: [DROP_FIELDS],
+  // Mods: the Inventory mod collection filters read these.
+  rarity: true,
+  polarity: true,
+  modSet: true,
+  compatName: true,
+  isAugment: true,
+  fusionLimit: true,
+  excludeFromCodex: true,
   components: [
     {
       uniqueName: true,

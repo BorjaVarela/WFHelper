@@ -51,6 +51,16 @@ describe("renderer item lookup", () => {
     expect(components.some((c) => c.drops.length > 20)).toBe(true);
   });
 
+  it("carries collection facts on mods only", () => {
+    const lookup = itemDb.getRendererLookup();
+    const synth = lookup["/Lotus/Upgrades/Mods/Sets/Synth/WarframeSynthReflexMod"]?.mod;
+    expect(synth?.set).toBe("Synth");
+    expect(synth?.rarity).toBe("Rare");
+    expect(synth?.sources).toContain("enemy");
+    expect(lookup[SERRATION]?.mod?.compat).toBe("Rifle");
+    expect(lookup["/Lotus/Weapons/Tenno/Pistol/HeavyPistol"]?.mod).toBeUndefined();
+  });
+
   it("flags only the weapons the item data tags as Incarnon", () => {
     const lookup = itemDb.getRendererLookup();
     expect(

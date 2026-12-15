@@ -154,7 +154,12 @@
       {$tr("common.details")}
     </button>
   {/if}
-  <div class="item-img-wrap">
+  <!-- A mod the account lacks (mod collection view) reads as greyed out, like the codex. -->
+  <div
+    class="item-img-wrap"
+    class:opacity-40={item.amount === 0}
+    class:grayscale={item.amount === 0}
+  >
     <ItemImage {...inventoryCardImage(item)} />
     {#if ($showVaultedBadges && item.vaulted) || ($showMasteredBadges && marks.mastered) || ($showOwnedParentBadges && marks.crafted) || ($showFoundryReadyBadges && marks.foundry)}
       <span class="item-mark-row">
@@ -201,6 +206,11 @@
       <span
         class="absolute right-2 bottom-1.5 font-display text-base font-bold text-info drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"
         >{item.ownedPartTypes ?? 0}/{item.totalPartTypes ?? 0}</span
+      >
+    {:else if item.amount === 0}
+      <span
+        class="absolute right-2 bottom-1.5 font-display text-sm font-bold text-text-muted drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"
+        data-card-missing>{$tr("mods.ownership.missing")}</span
       >
     {:else}
       <span
