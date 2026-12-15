@@ -13,7 +13,12 @@ import { normalizeWfmSlug } from "../config/shared/wfm";
 import type { MarketAcquisition } from "../config/shared/marketAcquisition";
 import { WIKI_ITEM_ART } from "../config/shared/wikiItemArt";
 import { WIKI_MOD_ART, WIKI_MOD_ART_BY_NAME } from "../config/shared/wikiModArt";
-import { buildModInfo, RENDERER_DROP_LIMIT, type ModInfo } from "../config/shared/modInfo";
+import {
+  buildModInfo,
+  rendererModDrops,
+  RENDERER_DROP_LIMIT,
+  type ModInfo,
+} from "../config/shared/modInfo";
 import { readPepDict, readPepExport, readWfcdItems, type WfcdItem } from "./bundledGameData";
 import { isRelicVaulted } from "./relicVaulting";
 import { getGameLocale, isLocalizingNames, localizeName } from "./gameLocale";
@@ -208,6 +213,8 @@ interface ItemEntry extends MarketAcquisition {
   isBuildComponent?: boolean;
   componentOf?: string;
   mod?: ModInfo;
+  /** The drops a mod sends the renderer: every source tag covered by an own drop. */
+  rendererDrops?: DropEntry[];
 }
 
 let itemsByUniqueName: Record<string, ItemEntry> = {};
@@ -439,7 +446,10 @@ function loadWfcdItems(): number {
         _source: "wfcd",
       };
       const modInfo = buildModInfo(item);
-      if (modInfo) wfcdEntry.mod = modInfo;
+      if (modInfo) {
+        wfcdEntry.mod = modInfo;
+        wfcdEntry.rendererDrops = rendererModDrops<DropEntry>(item);
+      }
 
       wfcdItemsByUniqueName[item.uniqueName] = wfcdEntry;
 
@@ -624,7 +634,10 @@ function loadWfcdItems(): number {
           existing.masterable = item.masterable;
         }
         existing.components = item.components || [];
-        if (modInfo) existing.mod = modInfo;
+        if (modInfo) {
+          existing.mod = modInfo;
+          existing.rendererDrops = wfcdEntry.rendererDrops;
+        }
         if (!existing.productCategory && item.productCategory) {
           existing.productCategory = item.productCategory;
         }
@@ -1197,7 +1210,9 @@ export function getRendererLookup(): Record<string, RendererItemEntry> {
         itemCount: c.itemCount || 1,
         drops: (c.drops || []).map(toRendererDrop),
       })),
-      drops: (item.drops || []).slice(0, RENDERER_DROP_LIMIT).map(toRendererDrop),
+      drops: (item.rendererDrops ?? (item.drops || []).slice(0, RENDERER_DROP_LIMIT)).map(
+        toRendererDrop,
+      ),
       wikiaUrl: item.wikiaUrl || null,
       ...(item.mod ? { mod: item.mod } : {}),
       ...(recipesByResultType[key] ? { recipe: recipesByResultType[key] } : {}),

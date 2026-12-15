@@ -33,7 +33,7 @@ export function pairedSourceTag(kind: string, place: string): string {
   return `${kind}@${place}`;
 }
 
-/** The renderer receives this many drops per item; tags come from the same ones. */
+/** The renderer receives at least this many drops per mod; see rendererModDrops. */
 export const RENDERER_DROP_LIMIT = 20;
 
 // Fields are unknown: rows come from a cached feed file and are checked before use.
@@ -86,26 +86,77 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function sourceTags(drops: unknown, name: string | undefined): string[] {
-  if (!Array.isArray(drops)) return [];
-  const own = name?.trim().toLowerCase();
-  const tags = new Set<string>();
-  // The first RENDERER_DROP_LIMIT only: the details modal can show nothing past them.
-  for (const drop of drops.slice(0, RENDERER_DROP_LIMIT) as unknown[]) {
-    if (!isRecord(drop)) continue;
-    const location = text(drop.location);
-    if (!location) continue;
-    // A drop typed as another card ("Amalgam Furax Body Count") is not this mod's.
-    const type = typeof drop.type === "string" ? drop.type.trim().toLowerCase() : "";
-    if (own && type && type !== own) continue;
-    const { kind, place } = classifyDropLocation(location);
-    tags.add(kind);
-    if (place) {
-      tags.add(`${PLACE_TAG_PREFIX}${place}`);
-      tags.add(pairedSourceTag(kind, place));
-    }
+/**
+ * Whether a drop's type names this card. A drop typed as another card ("Amalgam Furax Body
+ * Count", "Fass Canticle") is not this mod's; a syndicate augment's reward is typed
+ * "<name> (<compatName>)", e.g. "Abating Link (Trinity)". Untyped drops count as the card's.
+ */
+export function isOwnDrop(rowName: unknown, dropType: unknown): boolean {
+  const own = typeof rowName === "string" ? rowName.trim().toLowerCase() : "";
+  const type = typeof dropType === "string" ? dropType.trim().toLowerCase() : "";
+  if (!own || !type) return true;
+  return type === own || (type.startsWith(`${own} (`) && type.endsWith(")"));
+}
+
+type RowDrop = Record<string, unknown> & { location: string };
+
+/** Every drop of the row that has a location and is typed as this card, in feed order. */
+export function ownDrops<D extends object = Record<string, unknown>>(row: {
+  name?: unknown;
+  drops?: unknown;
+}): D[] {
+  if (!Array.isArray(row.drops)) return [];
+  const own: RowDrop[] = [];
+  for (const drop of row.drops as unknown[]) {
+    if (!isRecord(drop) || !text(drop.location)) continue;
+    if (!isOwnDrop(row.name, drop.type)) continue;
+    own.push(drop as RowDrop);
   }
+  return own as unknown as D[];
+}
+
+/** Every tag one drop location earns: its kind, its planet, and the two paired. */
+function dropTags(location: string): string[] {
+  const { kind, place } = classifyDropLocation(location);
+  return place ? [kind, `${PLACE_TAG_PREFIX}${place}`, pairedSourceTag(kind, place)] : [kind];
+}
+
+function dropChance(drop: Record<string, unknown>): number {
+  return typeof drop.chance === "number" && Number.isFinite(drop.chance) ? drop.chance : 0;
+}
+
+function sourceTags(own: RowDrop[]): string[] {
+  const tags = new Set<string>();
+  for (const drop of own) for (const tag of dropTags(drop.location)) tags.add(tag);
   return [...tags].sort();
+}
+
+/**
+ * The drops the renderer receives for a mod: for every source tag, the best-chance drop that
+ * carries it, then the remaining own drops by chance until RENDERER_DROP_LIMIT. Coverage may
+ * push the list past the limit; it never includes another card's drops.
+ */
+export function rendererModDrops<D extends object = Record<string, unknown>>(row: {
+  name?: unknown;
+  drops?: unknown;
+}): D[] {
+  // Feed order breaks chance ties, so the choice is stable.
+  const ranked = (ownDrops(row) as RowDrop[])
+    .map((drop, index) => ({ drop, index, tags: dropTags(drop.location) }))
+    .sort((a, b) => dropChance(b.drop) - dropChance(a.drop) || a.index - b.index);
+  const picked = new Set<number>();
+  const covered = new Set<string>();
+  for (const candidate of ranked) {
+    // The first drop met for a tag is its best one; later drops add nothing for covered tags.
+    if (candidate.tags.every((tag) => covered.has(tag))) continue;
+    picked.add(candidate.index);
+    for (const tag of candidate.tags) covered.add(tag);
+  }
+  for (const candidate of ranked) {
+    if (picked.size >= RENDERER_DROP_LIMIT) break;
+    picked.add(candidate.index);
+  }
+  return ranked.filter((c) => picked.has(c.index)).map((c) => c.drop as unknown as D);
 }
 
 export function buildModInfo(row: ModRow): ModInfo | undefined {
@@ -132,6 +183,6 @@ export function buildModInfo(row: ModRow): ModInfo | undefined {
     ...(compat ? { compat } : {}),
     ...(row.isAugment === true ? { augment: true as const } : {}),
     ...(rankCap ? { rankCap } : {}),
-    sources: sourceTags(row.drops, text(row.name)),
+    sources: sourceTags(ownDrops(row) as RowDrop[]),
   };
 }

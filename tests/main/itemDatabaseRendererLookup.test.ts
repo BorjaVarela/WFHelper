@@ -1,5 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import {
+  RENDERER_DROP_LIMIT,
+  classifyDropLocation,
+  isOwnDrop,
+  pairedSourceTag,
+  PLACE_TAG_PREFIX,
+} from "../../config/shared/modInfo";
+import { readWfcdItems } from "../../services/bundledGameData";
 import { setGameLocale } from "../../services/gameLocale";
 import * as itemDb from "../../services/itemDatabase";
 import { getRelicDatabase } from "../../services/relicService";
@@ -59,6 +67,57 @@ describe("renderer item lookup", () => {
     expect(synth?.sources).toContain("enemy");
     expect(lookup[SERRATION]?.mod?.compat).toBe("Rifle");
     expect(lookup["/Lotus/Weapons/Tenno/Pistol/HeavyPistol"]?.mod).toBeUndefined();
+  });
+
+  // Tags come from every own drop, so each one must be backed by a drop the renderer gets.
+  it("backs every mod source tag with an own drop in the renderer lookup", () => {
+    const lookup = itemDb.getRendererLookup();
+    const all = itemDb.getAllItems();
+    const wfcdNames = new Map(readWfcdItems(["Mods"]).map((row) => [row.uniqueName, row.name]));
+    let checked = 0;
+    let newTotal = 0;
+    let oldTotal = 0;
+    const problems: string[] = [];
+    for (const [key, entry] of Object.entries(lookup)) {
+      if (!entry.mod) continue;
+      checked += 1;
+      const rowName = wfcdNames.get(key) ?? entry.name;
+      const raw = all[key]?.drops ?? [];
+      newTotal += JSON.stringify(entry.drops).length;
+      oldTotal += JSON.stringify(raw.slice(0, RENDERER_DROP_LIMIT)).length;
+      const carried = new Set<string>();
+      for (const drop of entry.drops) {
+        if (!isOwnDrop(rowName, drop.type)) problems.push(`${key}: foreign drop ${drop.type}`);
+        const { kind, place } = classifyDropLocation(drop.location);
+        carried.add(kind);
+        if (place) {
+          carried.add(`${PLACE_TAG_PREFIX}${place}`);
+          carried.add(pairedSourceTag(kind, place));
+        }
+      }
+      for (const tag of entry.mod.sources) {
+        if (!carried.has(tag)) problems.push(`${key}: no drop carries ${tag}`);
+      }
+    }
+    expect(checked).toBeGreaterThan(1000);
+    expect(problems.slice(0, 10)).toEqual([]);
+    // Coverage may exceed the old twenty-drop slice, but only slightly (+0.4% when written).
+    expect(newTotal).toBeLessThanOrEqual(oldTotal * 1.1);
+  });
+
+  it("tags and lists the sources the first twenty raw drops hid", () => {
+    const lookup = itemDb.getRendererLookup();
+    const stretch = lookup["/Lotus/Upgrades/Mods/Warframe/AvatarAbilityRangeMod"];
+    expect(stretch.mod?.sources).toContain("mission@Ceres");
+    expect(stretch.drops.some((d) => d.location.startsWith("Ceres/"))).toBe(true);
+
+    const guardian = lookup["/Lotus/Types/Sentinels/SentinelPrecepts/Guardian"];
+    expect(guardian.drops.length).toBeGreaterThan(0);
+    expect(guardian.drops.every((d) => isOwnDrop("Guardian", d.type))).toBe(true);
+
+    const link = lookup["/Lotus/Powersuits/Trinity/LinkAugmentCard"];
+    expect(link.mod?.sources.length).toBeGreaterThan(0);
+    expect(link.drops).toHaveLength(2);
   });
 
   it("flags only the weapons the item data tags as Incarnon", () => {

@@ -4,6 +4,9 @@ import {
   RENDERER_DROP_LIMIT,
   buildModInfo,
   classifyDropLocation,
+  isOwnDrop,
+  ownDrops,
+  rendererModDrops,
 } from "../../config/shared/modInfo";
 import { trimWfcdRow } from "../../config/shared/wfcdCategories";
 
@@ -180,20 +183,26 @@ describe("buildModInfo", () => {
     ]);
   });
 
-  it("builds tags only from the drops the renderer receives", () => {
-    const filler = Array.from({ length: RENDERER_DROP_LIMIT }, () => ({
+  it("tags a source far past the first drops", () => {
+    const filler = Array.from({ length: RENDERER_DROP_LIMIT + 7 }, () => ({
       location: "Terra Crewman",
+      type: "Stretch",
+      chance: 0.5,
     }));
-    const info = buildModInfo({
+    const stretch = {
       category: "Mods",
-      drops: [...filler, { location: "Lua/Pavlov (Spy), Rotation A" }],
-    });
-    expect(info?.sources).toEqual(["enemy"]);
-    const within = buildModInfo({
-      category: "Mods",
-      drops: [...filler.slice(1), { location: "Lua/Pavlov (Spy), Rotation A" }],
-    });
-    expect(within?.sources).toContain("place:Lua");
+      name: "Stretch",
+      drops: [
+        ...filler,
+        { location: "Ceres/Gabii (Survival), Rotation A", type: "Stretch", chance: 0.1 },
+      ],
+    };
+    expect(buildModInfo(stretch)?.sources).toEqual([
+      "enemy",
+      "mission",
+      "mission@Ceres",
+      "place:Ceres",
+    ]);
   });
 
   it("drops malformed fields instead of throwing", () => {
@@ -214,5 +223,92 @@ describe("buildModInfo", () => {
     expect(
       buildModInfo({ category: "Mods", type: 5, name: 5, drops: [{ location: "Terra Crewman" }] }),
     ).toEqual({ sources: ["enemy"] });
+  });
+});
+
+describe("isOwnDrop", () => {
+  it("accepts the card's own type, an augment's qualified type and untyped drops", () => {
+    expect(isOwnDrop("Fass", "Fass")).toBe(true);
+    expect(isOwnDrop("Fass", " FASS ")).toBe(true);
+    expect(isOwnDrop("Abating Link", "Abating Link (Trinity)")).toBe(true);
+    expect(isOwnDrop("Fass", undefined)).toBe(true);
+    expect(isOwnDrop("Fass", "")).toBe(true);
+    expect(isOwnDrop(undefined, "Anything")).toBe(true);
+  });
+
+  it("rejects another card that merely starts or ends with the name", () => {
+    expect(isOwnDrop("Fass", "Fass Canticle")).toBe(false);
+    expect(isOwnDrop("Body Count", "Amalgam Furax Body Count")).toBe(false);
+    expect(isOwnDrop("Guardian", "Guardian Derision")).toBe(false);
+    expect(isOwnDrop("Guardian", "Guardian Armor (Chroma)")).toBe(false);
+    expect(isOwnDrop("Guardian", "Arcane Guardian")).toBe(false);
+  });
+});
+
+describe("mod source drops", () => {
+  const abatingLink = {
+    category: "Mods",
+    name: "Abating Link",
+    isAugment: true,
+    drops: [
+      { location: "Steel Meridian, General", type: "Abating Link (Trinity)", chance: 0.5 },
+      { location: "Red Veil, Operator", type: "Abating Link (Trinity)", chance: 0.5 },
+    ],
+  };
+
+  it("counts the qualified type of a syndicate augment as the card's own", () => {
+    expect(buildModInfo(abatingLink)?.sources).toEqual(["syndicate"]);
+    expect(ownDrops(abatingLink)).toHaveLength(2);
+    expect(rendererModDrops(abatingLink)).toEqual(abatingLink.drops);
+  });
+
+  it("keeps a late mission in the tags and in the renderer drops", () => {
+    const enemies = Array.from({ length: RENDERER_DROP_LIMIT + 5 }, (_, i) => ({
+      location: `Corpus Crewman ${i}`,
+      type: "Vitality",
+      chance: 0.3,
+    }));
+    const lua = { location: "Lua/Pavlov (Spy), Rotation A", type: "Vitality", chance: 0.01 };
+    const row = { category: "Mods", name: "Vitality", drops: [...enemies, lua] };
+
+    const tags = buildModInfo(row)?.sources ?? [];
+    expect(tags).toContain("mission@Lua");
+    expect(tags).toContain("place:Lua");
+    const sent = rendererModDrops(row);
+    expect(sent).toContain(lua);
+    // One enemy stands for the kind, then the list fills to the limit.
+    expect(sent).toHaveLength(RENDERER_DROP_LIMIT);
+  });
+
+  it("sends only the card's own drops when another card's come first", () => {
+    const derision = Array.from({ length: 25 }, (_, i) => ({
+      location: `Grineer Lancer ${i}`,
+      type: "Guardian Derision",
+      chance: 0.9,
+    }));
+    const own = { location: "Mars/Kadesh (Defense), Rotation A", type: "Guardian", chance: 0.02 };
+    const row = { category: "Mods", name: "Guardian", drops: [...derision, own] };
+
+    expect(rendererModDrops(row)).toEqual([own]);
+    expect(buildModInfo(row)?.sources).toEqual(["mission", "mission@Mars", "place:Mars"]);
+  });
+
+  it("picks the best-chance drop for each tag and orders the list by chance", () => {
+    const crowd = Array.from({ length: RENDERER_DROP_LIMIT + 5 }, (_, i) => ({
+      location: `Corpus Crewman ${i}`,
+      chance: 0.1,
+    }));
+    const best = { location: "Corpus Sniper Target", chance: 0.4 };
+    const venus = { location: "Venus/Fossa (Sabotage)", chance: 0.02 };
+    const sent = rendererModDrops({ name: "X", drops: [...crowd, venus, best] });
+    expect(sent[0]).toBe(best);
+    expect(sent).toContain(venus);
+    expect(sent).toHaveLength(RENDERER_DROP_LIMIT);
+    expect(sent.at(-1)).toBe(venus);
+  });
+
+  it("returns nothing for rows without usable drops", () => {
+    expect(rendererModDrops({ name: "X" })).toEqual([]);
+    expect(rendererModDrops({ name: "X", drops: [null, { location: "" }, 4] })).toEqual([]);
   });
 });
