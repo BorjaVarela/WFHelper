@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { buildModInfo, classifyDropLocation } from "../../config/shared/modInfo";
+import {
+  RENDERER_DROP_LIMIT,
+  buildModInfo,
+  classifyDropLocation,
+} from "../../config/shared/modInfo";
 import { trimWfcdRow } from "../../config/shared/wfcdCategories";
 
 describe("classifyDropLocation", () => {
@@ -34,6 +38,27 @@ describe("classifyDropLocation", () => {
     expect(classifyDropLocation("Steel Meridian, General")).toEqual({ kind: "syndicate" });
     expect(classifyDropLocation("Corpus Sniper Target")).toEqual({ kind: "enemy" });
   });
+
+  it("files relics apart from enemies", () => {
+    expect(classifyDropLocation("Requiem III Relic")).toEqual({ kind: "relic" });
+    expect(classifyDropLocation("Requiem III Relic (Radiant)")).toEqual({ kind: "relic" });
+    expect(classifyDropLocation("Requiem ETERNA Relic")).toEqual({ kind: "relic" });
+  });
+
+  it("files vaults, caches and reward pools under other", () => {
+    expect(classifyDropLocation("Derelict Vault")).toEqual({ kind: "other" });
+    expect(classifyDropLocation("Sorties")).toEqual({ kind: "other" });
+    expect(classifyDropLocation("Rare Orokin Storage Container")).toEqual({ kind: "other" });
+    expect(classifyDropLocation("The Descendia: Infernum 20 Triple Arcane Rewards")).toEqual({
+      kind: "other",
+    });
+  });
+
+  it("keeps plain creature names as enemies", () => {
+    expect(classifyDropLocation("Terra Crewman")).toEqual({ kind: "enemy" });
+    expect(classifyDropLocation("Eidolon Hydrolyst (Capture)")).toEqual({ kind: "enemy" });
+    expect(classifyDropLocation("Orb Vallis - Spaceport Enemies")).toEqual({ kind: "enemy" });
+  });
 });
 
 describe("buildModInfo", () => {
@@ -61,7 +86,7 @@ describe("buildModInfo", () => {
       compat: "WARFRAME",
       augment: true,
       maxRank: 3,
-      sources: ["bounty", "enemy", "place:Venus"],
+      sources: ["bounty", "bounty@Venus", "enemy", "place:Venus"],
     });
   });
 
@@ -86,5 +111,108 @@ describe("buildModInfo", () => {
 
   it("gives a mod with no drop data no sources", () => {
     expect(buildModInfo({ category: "Mods", type: "Melee Mod" })).toEqual({ sources: [] });
+  });
+
+  it("pairs each drop's kind with its own planet", () => {
+    const bloodRush = {
+      category: "Mods",
+      name: "Blood Rush",
+      type: "Melee Mod",
+      drops: [
+        { location: "Lua/Pavlov (Spy), Rotation A", type: "Blood Rush" },
+        {
+          location: "Deimos/Cambion Drift (Level 30 - 40 Cambion Drift Bounty), Rotation A",
+          type: "Blood Rush",
+        },
+      ],
+    };
+    const { sources } = buildModInfo(bloodRush) ?? { sources: [] };
+    expect(sources).toContain("mission@Lua");
+    expect(sources).toContain("bounty@Deimos");
+    expect(sources).not.toContain("bounty@Lua");
+    expect(sources).not.toContain("mission@Deimos");
+  });
+
+  it("ignores drops typed as another card", () => {
+    const bodyCount = buildModInfo({
+      category: "Mods",
+      name: "Body Count",
+      type: "Melee Mod",
+      drops: [
+        {
+          location: "Deimos/Cambion Drift (Level 15 - 25 Cambion Drift Bounty), Rotation C",
+          type: "Body Count",
+        },
+        { location: "Jupiter/The Ropalolyst (Assassination)", type: "Amalgam Furax Body Count" },
+      ],
+    });
+    expect(bodyCount?.sources).toEqual(["bounty", "bounty@Deimos", "place:Deimos"]);
+
+    const fass = buildModInfo({
+      category: "Mods",
+      name: "Fass",
+      type: "Parazon Mod",
+      drops: [
+        { location: "Requiem III Relic", type: "Fass" },
+        { location: "Deimos/Munio (Defense), Rotation C", type: "Fass Canticle" },
+      ],
+    });
+    expect(fass?.sources).toEqual(["relic"]);
+  });
+
+  it("keeps untyped drops and compares the type without case or padding", () => {
+    const info = buildModInfo({
+      category: "Mods",
+      name: "Fass",
+      drops: [
+        { location: "Terra Crewman" },
+        { location: "Lua/Pavlov (Spy), Rotation A", type: " FASS " },
+        { location: "Jupiter/Io (Defense)", type: "" },
+      ],
+    });
+    expect(info?.sources).toEqual([
+      "enemy",
+      "mission",
+      "mission@Jupiter",
+      "mission@Lua",
+      "place:Jupiter",
+      "place:Lua",
+    ]);
+  });
+
+  it("builds tags only from the drops the renderer receives", () => {
+    const filler = Array.from({ length: RENDERER_DROP_LIMIT }, () => ({
+      location: "Terra Crewman",
+    }));
+    const info = buildModInfo({
+      category: "Mods",
+      drops: [...filler, { location: "Lua/Pavlov (Spy), Rotation A" }],
+    });
+    expect(info?.sources).toEqual(["enemy"]);
+    const within = buildModInfo({
+      category: "Mods",
+      drops: [...filler.slice(1), { location: "Lua/Pavlov (Spy), Rotation A" }],
+    });
+    expect(within?.sources).toContain("place:Lua");
+  });
+
+  it("drops malformed fields instead of throwing", () => {
+    const cases = [
+      { modSet: ["/Lotus/Sets/Synth/SynthSetMod"], rarity: 3, polarity: {}, compatName: 7 },
+      { modSet: 12, isAugment: "true", fusionLimit: "5" },
+      { fusionLimit: Number.NaN },
+      { fusionLimit: Number.POSITIVE_INFINITY },
+      { drops: "Venus" },
+      { drops: { length: 3 } },
+      { drops: [null, 4, "x", [], { location: 9 }, { location: "" }, { type: "Mod" }] },
+    ];
+    for (const patch of cases) {
+      expect(buildModInfo({ category: "Mods", type: "Melee Mod", ...patch })).toEqual({
+        sources: [],
+      });
+    }
+    expect(
+      buildModInfo({ category: "Mods", type: 5, name: 5, drops: [{ location: "Terra Crewman" }] }),
+    ).toEqual({ sources: ["enemy"] });
   });
 });

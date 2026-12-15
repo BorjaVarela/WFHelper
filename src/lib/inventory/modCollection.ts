@@ -4,11 +4,14 @@ import { buildParsedItemFromDb } from "../parsedItemFromDb.js";
 import {
   MOD_SOURCE_KINDS,
   PLACE_TAG_PREFIX,
+  pairedSourceTag,
   type ModInfo,
   type ModSourceKind,
 } from "../../../config/shared/modInfo.js";
 
 export type ModOwnership = "owned" | "all" | "missing";
+
+const MISSING_SUFFIX = "#missing";
 
 export interface ModCollectionFilters {
   ownership: ModOwnership;
@@ -79,7 +82,24 @@ export const MOD_SOURCE_LABEL_KEYS: Record<ModSourceKind, MessageKey> = {
   mission: "mods.source.mission",
   bounty: "world.bounties",
   syndicate: "mods.source.syndicate",
+  relic: "common.relics",
+  other: "mods.source.other",
 };
+
+/** In-game names of the sets whose uniqueName id differs from them. */
+const MOD_SET_NAMES: Readonly<Record<string, string>> = {
+  Hawk: "Aero",
+  Ashen: "Carnis",
+  Boneblade: "Jugulus",
+  Raptor: "Motus",
+  Spider: "Proton",
+  Femur: "Saxum",
+};
+
+/** The set's in-game name; the id itself when the game uses it unchanged. */
+export function modSetLabel(id: string): string {
+  return MOD_SET_NAMES[id] ?? id;
+}
 
 export { MOD_SOURCE_KINDS };
 
@@ -112,6 +132,14 @@ export function modSlotOf(entry: Pick<ItemDbEntry, "type" | "mod"> | undefined):
 export function modDbKey(internalName: string): string {
   const hash = internalName.indexOf("#");
   return hash < 0 ? internalName : internalName.slice(0, hash);
+}
+
+/**
+ * A card the account lacks, built by buildMissingModItems. Full Sets incomplete-set rows also
+ * hold zero copies but are real rows, so the zero amount alone does not say "missing".
+ */
+export function isMissingModRow(item: { internalName?: string }): boolean {
+  return item.internalName?.endsWith(MISSING_SUFFIX) ?? false;
 }
 
 function isCollectionMod(entry: ItemDbEntry | undefined): entry is ItemDbEntry & { mod: ModInfo } {
@@ -151,10 +179,32 @@ export function buildMissingModItems(
       partType: entry.isPrime ? "prime" : "normal",
       ducats: null,
       keywords: ["missing"],
-      inventoryKey: `${uniqueName}#missing`,
+      inventoryKey: `${uniqueName}${MISSING_SUFFIX}`,
     });
   }
   return missing;
+}
+
+/**
+ * Without a loaded inventory every mod would read as unowned, so the missing rows (and the
+ * counts that depend on them) wait for it.
+ */
+export function modCollectionNeedsInventory(
+  ownership: ModOwnership,
+  inventoryLoaded: boolean,
+): boolean {
+  return ownership !== "owned" && !inventoryLoaded;
+}
+
+/** The missing rows the current ownership choice lists: none unless the inventory is loaded. */
+export function missingModItemsFor(
+  itemDb: Record<string, ItemDbEntry>,
+  ownedMods: ReadonlyArray<Pick<ParsedItem, "internalName" | "name">>,
+  ownership: ModOwnership,
+  inventoryLoaded: boolean,
+): ParsedItem[] {
+  if (ownership === "owned" || !inventoryLoaded) return [];
+  return buildMissingModItems(itemDb, ownedMods);
 }
 
 export function matchesModFilters(
@@ -170,8 +220,13 @@ export function matchesModFilters(
   if (filters.slot && modSlotOf(entry) !== filters.slot) return false;
   if (filters.rarity && mod?.rarity !== filters.rarity) return false;
   if (filters.set && mod?.set !== filters.set) return false;
-  if (filters.source && !mod?.sources.includes(filters.source)) return false;
-  if (filters.place && !mod?.sources.includes(`${PLACE_TAG_PREFIX}${filters.place}`)) return false;
+  const sources = mod?.sources ?? [];
+  if (filters.source && filters.place) {
+    // Both chosen: one drop must match both, not a bounty here and a mission there.
+    return sources.includes(pairedSourceTag(filters.source, filters.place));
+  }
+  if (filters.source && !sources.includes(filters.source)) return false;
+  if (filters.place && !sources.includes(`${PLACE_TAG_PREFIX}${filters.place}`)) return false;
   return true;
 }
 
@@ -197,7 +252,9 @@ export function modFilterOptions(itemDb: Record<string, ItemDbEntry>): ModFilter
     }
   }
   const byName = (a: string, b: string): number => a.localeCompare(b);
-  return { sets: [...sets].sort(byName), places: [...places].sort(byName) };
+  const bySetLabel = (a: string, b: string): number =>
+    modSetLabel(a).localeCompare(modSetLabel(b)) || byName(a, b);
+  return { sets: [...sets].sort(bySetLabel), places: [...places].sort(byName) };
 }
 
 export interface ModSetProgress {

@@ -650,6 +650,8 @@
   "mods.source.enemy": "敌人掉落",
   "mods.source.mission": "任务奖励",
   "mods.source.syndicate": "集团与商人",
+  "mods.source.other": "其他来源",
+  "mods.ownership.needsInventory": "加载你的库存后即可查看缺少的模组",
   "inventory.tab.arcanes": "赋能",
   "inventory.tab.fullSets": "完整套装",
   "inventory.tab.equipment": "装备",

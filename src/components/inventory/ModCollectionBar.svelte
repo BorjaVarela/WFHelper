@@ -9,6 +9,8 @@
     MOD_SOURCE_KINDS,
     MOD_SOURCE_LABEL_KEYS,
     countActiveModFilters,
+    modCollectionNeedsInventory,
+    modSetLabel,
     type ModCollectionFilters,
     type ModFilterOptions,
     type ModOwnership,
@@ -18,6 +20,7 @@
   export let filters: ModCollectionFilters;
   export let options: ModFilterOptions;
   export let setProgress: ModSetProgress | null = null;
+  export let inventoryLoaded = true;
   export let onChange: (patch: Partial<ModCollectionFilters>) => void;
 
   $: ownershipOptions = [
@@ -26,6 +29,7 @@
     { value: "missing" as ModOwnership, label: $tr("mods.ownership.missing") },
   ];
   $: activeCount = countActiveModFilters(filters);
+  $: needsInventory = modCollectionNeedsInventory(filters.ownership, inventoryLoaded);
 
   function pick(key: keyof ModCollectionFilters, event: Event): void {
     onChange({ [key]: (event.currentTarget as HTMLSelectElement).value });
@@ -88,7 +92,7 @@
       >
         <option value="">{$tr("mods.filter.anySet")}</option>
         {#each options.sets as set (set)}
-          <option value={set}>{set}</option>
+          <option value={set}>{modSetLabel(set)}</option>
         {/each}
       </select>
     </div>
@@ -130,10 +134,16 @@
     </button>
   {/if}
 
+  {#if needsInventory}
+    <p class="w-full text-xs text-text-secondary" data-mod-needs-inventory>
+      {$tr("mods.ownership.needsInventory")}
+    </p>
+  {/if}
+
   {#if setProgress && setProgress.total > 0}
     <p class="w-full text-xs text-text-secondary" data-mod-set-progress>
       {$tr("mods.setProgress", {
-        set: setProgress.set,
+        set: modSetLabel(setProgress.set),
         owned: setProgress.owned,
         total: setProgress.total,
       })}

@@ -650,6 +650,8 @@
   "mods.source.enemy": "Enemy drops",
   "mods.source.mission": "Mission rewards",
   "mods.source.syndicate": "Syndicates and vendors",
+  "mods.source.other": "Other sources",
+  "mods.ownership.needsInventory": "Load your inventory to see which mods you're missing",
   "inventory.tab.arcanes": "Arcanes",
   "inventory.tab.fullSets": "Full Sets",
   "inventory.tab.equipment": "Equipment",

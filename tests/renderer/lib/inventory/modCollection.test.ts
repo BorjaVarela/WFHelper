@@ -3,10 +3,15 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_MOD_FILTERS,
   buildMissingModItems,
+  MOD_SOURCE_LABEL_KEYS,
   countActiveModFilters,
+  isMissingModRow,
   matchesModFilters,
+  missingModItemsFor,
+  modCollectionNeedsInventory,
   modDbKey,
   modFilterOptions,
+  modSetLabel,
   modSetProgress,
   modSlotOf,
   parseModFilters,
@@ -27,7 +32,12 @@ const DB: Record<string, ItemDbEntry> = {
     category: "Mods",
     type: "Warframe Mod",
     tradable: true,
-    mod: { rarity: "Rare", set: "Synth", maxRank: 3, sources: ["bounty", "enemy", "place:Venus"] },
+    mod: {
+      rarity: "Rare",
+      set: "Synth",
+      maxRank: 3,
+      sources: ["bounty", "bounty@Venus", "enemy", "place:Venus"],
+    },
   },
   [SYNTH_DECONSTRUCT]: {
     name: "Synth Deconstruct",
@@ -41,7 +51,12 @@ const DB: Record<string, ItemDbEntry> = {
     category: "Mods",
     type: "Warframe Mod",
     tradable: true,
-    mod: { rarity: "Rare", set: "Synth", maxRank: 5, sources: ["bounty", "place:Venus"] },
+    mod: {
+      rarity: "Rare",
+      set: "Synth",
+      maxRank: 5,
+      sources: ["bounty", "bounty@Venus", "place:Venus"],
+    },
   },
   [PVP_SERRATION]: {
     name: "Serration",
@@ -55,7 +70,12 @@ const DB: Record<string, ItemDbEntry> = {
     category: "Mods",
     type: "Primary Mod",
     tradable: true,
-    mod: { rarity: "Common", compat: "Rifle", maxRank: 10, sources: ["mission", "place:Mars"] },
+    mod: {
+      rarity: "Common",
+      compat: "Rifle",
+      maxRank: 10,
+      sources: ["mission", "mission@Mars", "place:Mars"],
+    },
   },
   [CORROSIVE]: {
     name: "Corrosive Projection",
@@ -106,6 +126,50 @@ describe("buildMissingModItems", () => {
   });
 });
 
+describe("missingModItemsFor", () => {
+  it("builds no missing rows until an inventory is loaded", () => {
+    expect(missingModItemsFor(DB, [], "all", false)).toEqual([]);
+    expect(missingModItemsFor(DB, [], "missing", false)).toEqual([]);
+    expect(missingModItemsFor(DB, [], "all", true).length).toBeGreaterThan(0);
+  });
+
+  it("builds none while only owned mods are listed", () => {
+    expect(missingModItemsFor(DB, owned, "owned", true)).toEqual([]);
+  });
+
+  it("matches buildMissingModItems once loaded", () => {
+    expect(missingModItemsFor(DB, owned, "missing", true)).toEqual(buildMissingModItems(DB, owned));
+  });
+});
+
+describe("modCollectionNeedsInventory", () => {
+  it("asks for an inventory only when unowned mods would be listed", () => {
+    expect(modCollectionNeedsInventory("all", false)).toBe(true);
+    expect(modCollectionNeedsInventory("missing", false)).toBe(true);
+    expect(modCollectionNeedsInventory("owned", false)).toBe(false);
+    expect(modCollectionNeedsInventory("all", true)).toBe(false);
+  });
+});
+
+describe("isMissingModRow", () => {
+  it("is true for the rows built for unowned mods", () => {
+    const [row] = buildMissingModItems(DB, owned);
+    expect(row.amount).toBe(0);
+    // Base inventory items (what the cards render) carry the inventoryKey as internalName.
+    expect(isMissingModRow({ internalName: row.inventoryKey ?? "" })).toBe(true);
+    expect(isMissingModRow({ internalName: `${SYNTH_REFLEX}#missing` })).toBe(true);
+  });
+
+  it("is false for owned mods and for Full Sets incomplete-set rows", () => {
+    expect(isMissingModRow({ internalName: `${SYNTH_DECONSTRUCT}#r0m5` })).toBe(false);
+    // fullSets.ts rows hold amount 0 too but key by the item itself.
+    expect(isMissingModRow({ internalName: "/Lotus/Powersuits/Excalibur/ExcaliburPrime" })).toBe(
+      false,
+    );
+    expect(isMissingModRow({})).toBe(false);
+  });
+});
+
 describe("matchesModFilters", () => {
   const ownedRow = { internalName: `${SYNTH_DECONSTRUCT}#r0m5`, amount: 1 };
   const missingRow = { internalName: `${SYNTH_REFLEX}#missing`, amount: 0 };
@@ -128,6 +192,36 @@ describe("matchesModFilters", () => {
     expect(matchesModFilters(missingRow, DB, { ...all, place: "Venus" })).toBe(true);
     expect(matchesModFilters(missingRow, DB, { ...all, place: "Mars" })).toBe(false);
   });
+
+  it("needs one drop to match both the source and the planet", () => {
+    const BLOOD_RUSH = "/Lotus/Upgrades/Mods/Melee/WeaponCritChanceBonusMod";
+    const db: Record<string, ItemDbEntry> = {
+      [BLOOD_RUSH]: {
+        name: "Blood Rush",
+        category: "Mods",
+        type: "Melee Mod",
+        mod: {
+          sources: [
+            "bounty",
+            "bounty@Deimos",
+            "mission",
+            "mission@Lua",
+            "place:Deimos",
+            "place:Lua",
+          ],
+        },
+      },
+    };
+    const row = { internalName: `${BLOOD_RUSH}#missing`, amount: 0 };
+    const all = filters({ ownership: "all" });
+    expect(matchesModFilters(row, db, { ...all, source: "bounty", place: "Lua" })).toBe(false);
+    expect(matchesModFilters(row, db, { ...all, source: "mission", place: "Lua" })).toBe(true);
+    expect(matchesModFilters(row, db, { ...all, source: "bounty", place: "Deimos" })).toBe(true);
+    expect(matchesModFilters(row, db, { ...all, source: "mission", place: "Deimos" })).toBe(false);
+    // Either alone keeps the plain tags.
+    expect(matchesModFilters(row, db, { ...all, source: "bounty" })).toBe(true);
+    expect(matchesModFilters(row, db, { ...all, place: "Lua" })).toBe(true);
+  });
 });
 
 describe("helpers", () => {
@@ -145,6 +239,34 @@ describe("helpers", () => {
 
   it("offers only the sets and planets the data has", () => {
     expect(modFilterOptions(DB)).toEqual({ sets: ["Synth"], places: ["Mars", "Venus"] });
+  });
+
+  it("shows the in-game set names and sorts options by them", () => {
+    expect(modSetLabel("Hawk")).toBe("Aero");
+    expect(modSetLabel("Ashen")).toBe("Carnis");
+    expect(modSetLabel("Boneblade")).toBe("Jugulus");
+    expect(modSetLabel("Raptor")).toBe("Motus");
+    expect(modSetLabel("Spider")).toBe("Proton");
+    expect(modSetLabel("Femur")).toBe("Saxum");
+    expect(modSetLabel("Synth")).toBe("Synth");
+
+    const db: Record<string, ItemDbEntry> = {};
+    for (const [i, set] of ["Hawk", "Synth", "Spider", "Augur", "Femur"].entries()) {
+      db[`/Lotus/Upgrades/Mods/${i}`] = {
+        name: set,
+        category: "Mods",
+        mod: { set, sources: [] },
+      };
+    }
+    // Aero, Augur, Proton, Saxum, Synth
+    expect(modFilterOptions(db).sets).toEqual(["Hawk", "Augur", "Spider", "Femur", "Synth"]);
+  });
+
+  it("labels every source kind, relics and other included", () => {
+    expect(MOD_SOURCE_LABEL_KEYS.relic).toBe("common.relics");
+    expect(MOD_SOURCE_LABEL_KEYS.other).toBe("mods.source.other");
+    expect(parseModFilters(JSON.stringify({ source: "relic" })).source).toBe("relic");
+    expect(parseModFilters(JSON.stringify({ source: "other" })).source).toBe("other");
   });
 
   it("counts distinct owned cards of a set", () => {

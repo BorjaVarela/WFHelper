@@ -13,7 +13,7 @@ import { normalizeWfmSlug } from "../config/shared/wfm";
 import type { MarketAcquisition } from "../config/shared/marketAcquisition";
 import { WIKI_ITEM_ART } from "../config/shared/wikiItemArt";
 import { WIKI_MOD_ART, WIKI_MOD_ART_BY_NAME } from "../config/shared/wikiModArt";
-import { buildModInfo, type ModInfo } from "../config/shared/modInfo";
+import { buildModInfo, RENDERER_DROP_LIMIT, type ModInfo } from "../config/shared/modInfo";
 import { readPepDict, readPepExport, readWfcdItems, type WfcdItem } from "./bundledGameData";
 import { isRelicVaulted } from "./relicVaulting";
 import { getGameLocale, isLocalizingNames, localizeName } from "./gameLocale";
@@ -1197,7 +1197,7 @@ export function getRendererLookup(): Record<string, RendererItemEntry> {
         itemCount: c.itemCount || 1,
         drops: (c.drops || []).map(toRendererDrop),
       })),
-      drops: (item.drops || []).slice(0, 20).map(toRendererDrop),
+      drops: (item.drops || []).slice(0, RENDERER_DROP_LIMIT).map(toRendererDrop),
       wikiaUrl: item.wikiaUrl || null,
       ...(item.mod ? { mod: item.mod } : {}),
       ...(recipesByResultType[key] ? { recipe: recipesByResultType[key] } : {}),

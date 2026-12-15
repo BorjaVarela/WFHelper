@@ -67,8 +67,8 @@
   import ChipToggleRow from "../components/inventory/ChipToggleRow.svelte";
   import ModCollectionBar from "../components/inventory/ModCollectionBar.svelte";
   import {
-    buildMissingModItems,
     matchesModFilters,
+    missingModItemsFor,
     modFilterOptions,
     modSetProgress,
     parseModFilters,
@@ -529,10 +529,11 @@
   $: ownedModItems = showsModCollection
     ? $parsedItems.filter((item) => item.inventoryGroup === "mods")
     : [];
-  $: missingModItems =
-    showsModCollection && modFilters.ownership !== "owned"
-      ? buildMissingModItems($itemDb, ownedModItems)
-      : [];
+  // Unowned means nothing until an inventory is loaded, or every mod would be missing.
+  $: inventoryLoaded = $inventoryData != null;
+  $: missingModItems = showsModCollection
+    ? missingModItemsFor($itemDb, ownedModItems, modFilters.ownership, inventoryLoaded)
+    : [];
   $: missingModBaseItems =
     missingModItems.length > 0
       ? buildBaseInventoryItems(
@@ -547,7 +548,7 @@
       : [];
   $: modOptions = showsModCollection ? modFilterOptions($itemDb) : { sets: [], places: [] };
   $: modSetSummary =
-    showsModCollection && modFilters.set
+    showsModCollection && modFilters.set && inventoryLoaded
       ? modSetProgress(modFilters.set, $itemDb, ownedModItems)
       : null;
   $: everythingSourceOptions = EVERYTHING_SOURCES.flatMap((source) => {
@@ -877,6 +878,7 @@
                 filters={modFilters}
                 options={modOptions}
                 setProgress={modSetSummary}
+                {inventoryLoaded}
                 onChange={updateModFilters}
               />
             {/if}

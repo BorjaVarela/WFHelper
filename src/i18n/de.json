@@ -916,6 +916,8 @@
   "mods.source.enemy": "Gegner-Drops",
   "mods.source.mission": "Missionsbelohnungen",
   "mods.source.syndicate": "Syndikate und Händler",
+  "mods.source.other": "Sonstige Quellen",
+  "mods.ownership.needsInventory": "Lade dein Inventar, um zu sehen, welche Mods dir fehlen",
   "inventory.tab.arcanes": "Arkana",
   "inventory.tab.fullSets": "Komplette Sets",
   "inventory.tab.equipment": "Ausrüstung",
