@@ -58,16 +58,24 @@ const NON_COLLECTION_TYPE = /^(Focus Way|Mod Set Mod)$|Riven Mod$/;
 const NON_ENEMY_LOCATION =
   /\b(?:Vaults?|Cache|Sorties?|Events?|Rewards?|Hoard)\b|Storage Container/i;
 
+// Named missions without a "Planet/Node" prefix: "Fomorian Sabotage" is a mission, not an enemy.
+const NAMED_MISSION_LOCATION = /^Fomorian Sabotage\b/;
+
 /** Kind and place of one drop location string from @wfcd/items. */
 export function classifyDropLocation(location: string): { kind: ModSourceKind; place?: string } {
   const slash = location.indexOf("/");
   // "Dark Refractory, Deimos/..." is a Deimos tileset: file it under the planet.
   const prefix = slash > 0 ? location.slice(0, slash) : "";
-  const place = prefix ? prefix.slice(prefix.lastIndexOf(",") + 1).trim() || undefined : undefined;
-  if (/Bounty|Isolation Vault|\(Level \d+ - \d+/.test(location)) {
+  let place = prefix ? prefix.slice(prefix.lastIndexOf(",") + 1).trim() || undefined : undefined;
+  // Only the words say "bounty"; a level range alone also tags "Kuva Lich Agor Rok (Level 70 - 79)".
+  if (/Bounty|Isolation Vault/.test(location)) {
+    // "Höllvania (Level  115 - 120 WF1999 Bounty), Rotation C" has no slash: the place leads the text.
+    const paren = location.indexOf(" (");
+    if (!place && slash < 0 && paren > 0) place = location.slice(0, paren).trim() || undefined;
     return place ? { kind: "bounty", place } : { kind: "bounty" };
   }
   if (place) return { kind: "mission", place };
+  if (NAMED_MISSION_LOCATION.test(location)) return { kind: "mission" };
   // "Arbitrations, Rotation A", "Nightmare Mode Rewards, Rotation B"
   if (/,\s*Rotation [A-Z]$/.test(location)) return { kind: "mission" };
   // "Steel Meridian, General", "Conclave, Mistral", "Ventkids, Glinty"

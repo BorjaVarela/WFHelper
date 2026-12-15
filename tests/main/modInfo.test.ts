@@ -57,10 +57,49 @@ describe("classifyDropLocation", () => {
     });
   });
 
+  it("does not file a level-ranged named enemy as a bounty", () => {
+    for (const range of ["0 - 69", "70 - 79", "80 - 100"]) {
+      expect(classifyDropLocation(`Kuva Lich Agor Rok (Level ${range})`)).toEqual({
+        kind: "enemy",
+      });
+    }
+  });
+
+  it("files Fomorian Sabotage as a mission", () => {
+    expect(classifyDropLocation("Fomorian Sabotage")).toEqual({ kind: "mission" });
+  });
+
+  it("takes the place of a slashless bounty from the text before its level range", () => {
+    expect(classifyDropLocation("Höllvania (Level  115 - 120 WF1999 Bounty), Rotation C")).toEqual({
+      kind: "bounty",
+      place: "Höllvania",
+    });
+    // Not for enemies: their text is a name, not a place.
+    expect(classifyDropLocation("Eidolon Hydrolyst (Capture)")).toEqual({ kind: "enemy" });
+    expect(classifyDropLocation("Isolation Vault Bounty")).toEqual({ kind: "bounty" });
+  });
+
   it("keeps plain creature names as enemies", () => {
     expect(classifyDropLocation("Terra Crewman")).toEqual({ kind: "enemy" });
     expect(classifyDropLocation("Eidolon Hydrolyst (Capture)")).toEqual({ kind: "enemy" });
     expect(classifyDropLocation("Orb Vallis - Spaceport Enemies")).toEqual({ kind: "enemy" });
+  });
+});
+
+describe("buildModInfo places", () => {
+  it("tags a slashless bounty with its place", () => {
+    const antiV = buildModInfo({
+      category: "Mods",
+      name: "Anti-V",
+      type: "Melee Mod",
+      drops: [
+        {
+          location: "Höllvania (Level  115 - 120 WF1999 Bounty), Rotation C",
+          type: "Anti-V",
+        },
+      ],
+    });
+    expect(antiV?.sources).toEqual(["bounty", "bounty@Höllvania", "place:Höllvania"]);
   });
 });
 

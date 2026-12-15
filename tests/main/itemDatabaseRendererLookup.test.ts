@@ -11,12 +11,21 @@ import { readWfcdItems } from "../../services/bundledGameData";
 import { setGameLocale } from "../../services/gameLocale";
 import * as itemDb from "../../services/itemDatabase";
 import { getRelicDatabase } from "../../services/relicService";
+import {
+  DEFAULT_MOD_FILTERS,
+  buildMissingModItems,
+  matchesModFilters,
+  modFilterOptions,
+  modSlotOf,
+} from "../../src/lib/inventory/modCollection.js";
 import { relicNameFromLabel } from "../../src/lib/relic/relicInventory.js";
 import { withRelicDbSources } from "../../src/lib/relic/relicDropSources.js";
 import type { DropInfo, ItemDbEntry } from "../../src/types/inventory.js";
 import type { RelicDatabase } from "../../src/types/relics.js";
 
 const SERRATION = "/Lotus/Upgrades/Mods/Rifle/WeaponDamageAmountMod";
+const MAGLEV = "/Lotus/Upgrades/Mods/Warframe/AvatarSlideBoostMod";
+const MAGLEV_BEGINNER = "/Lotus/Upgrades/Mods/Warframe/Beginner/AvatarSlideBoostModBeginner";
 
 beforeAll(() => {
   setGameLocale("en");
@@ -118,6 +127,48 @@ describe("renderer item lookup", () => {
     const link = lookup["/Lotus/Powersuits/Trinity/LinkAugmentCard"];
     expect(link.mod?.sources.length).toBeGreaterThan(0);
     expect(link.drops).toHaveLength(2);
+  });
+
+  // WFCD lists Maglev and Quick Thinking only as Beginner rows.
+  it("gives the standard Maglev the collection facts of its Beginner row", () => {
+    const lookup = itemDb.getRendererLookup();
+    const standard = lookup[MAGLEV];
+    const beginner = lookup[MAGLEV_BEGINNER];
+    expect(beginner?.mod?.rarity).toBe("Uncommon");
+    expect(standard?.mod).toEqual(beginner?.mod);
+    expect(standard?.drops.length).toBeGreaterThan(0);
+    expect(
+      lookup["/Lotus/Upgrades/Mods/Warframe/AvatarPowerToHealthOnDeathMod"]?.mod,
+    ).toBeDefined();
+  });
+
+  it("counts an owned standard Maglev under its rarity and adds no missing Maglev", () => {
+    const db = itemDb.getRendererLookup() as unknown as Record<string, ItemDbEntry>;
+    const ownedStandard = [{ internalName: `${MAGLEV}#r0m3`, name: "Maglev", amount: 1 }];
+    expect(
+      matchesModFilters(ownedStandard[0], db, { ...DEFAULT_MOD_FILTERS, rarity: "Uncommon" }),
+    ).toBe(true);
+    expect(buildMissingModItems(db, ownedStandard).some((row) => row.name === "Maglev")).toBe(
+      false,
+    );
+  });
+
+  it("files the Intruder, Parry and Motus Setup cards by what they fit", () => {
+    const db = itemDb.getRendererLookup() as unknown as Record<string, ItemDbEntry>;
+    const slotOf = (name: string) =>
+      Object.values(db)
+        .filter((entry) => entry.name === name && entry.mod)
+        .map((entry) => modSlotOf(entry));
+    expect(new Set(slotOf("Intruder"))).toEqual(new Set(["parazon"]));
+    expect(new Set(slotOf("Parry"))).toEqual(new Set(["melee"]));
+    expect(new Set(slotOf("Motus Setup"))).toEqual(new Set(["shotgun"]));
+  });
+
+  it("gives Höllvania bounty cards a place", () => {
+    const db = itemDb.getRendererLookup() as unknown as Record<string, ItemDbEntry>;
+    const antiV = Object.values(db).find((entry) => entry.name === "Anti-V" && entry.mod);
+    expect(antiV?.mod?.sources).toContain("bounty@Höllvania");
+    expect(modFilterOptions(db).places).toContain("Höllvania");
   });
 
   it("flags only the weapons the item data tags as Incarnon", () => {

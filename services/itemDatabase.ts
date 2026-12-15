@@ -664,6 +664,29 @@ function loadWfcdItems(): number {
   }
 }
 
+/**
+ * Some standard cards exist in WFCD only as Beginner rows (Maglev, Quick Thinking), so the
+ * standard uniqueName DE's export lists never got collection info. Each such mod borrows the
+ * ModInfo and renderer drops of a same-name entry that has them, keeping its own uniqueName.
+ */
+function shareModInfoBySameName(): void {
+  const donors = new Map<string, { entry: ItemEntry; rank: number }>();
+  for (const [uniqueName, item] of Object.entries(itemsByUniqueName)) {
+    if (item.category !== "Mod" || !item.mod || !item.name) continue;
+    // A tradable, non-Beginner row is the standard card.
+    const rank = Number(item.tradable === true) + Number(!uniqueName.includes("/Beginner/"));
+    const key = item.name.toLowerCase();
+    if (rank > (donors.get(key)?.rank ?? -1)) donors.set(key, { entry: item, rank });
+  }
+  for (const item of Object.values(itemsByUniqueName)) {
+    if (item.category !== "Mod" || item.mod || !item.name) continue;
+    const donor = donors.get(item.name.toLowerCase())?.entry;
+    if (!donor?.mod) continue;
+    item.mod = donor.mod;
+    if (donor.rendererDrops) item.rendererDrops = donor.rendererDrops;
+  }
+}
+
 function addUnlistedItems(): void {
   for (const row of UNLISTED_ITEMS) {
     const { uniqueName, name, category } = row;
@@ -962,6 +985,7 @@ export function buildDatabase(): void {
   const pepCount = loadPublicExportPlus();
   buildRecipeIndex();
   const wfcdCount = loadWfcdItems();
+  shareModInfoBySameName();
   inheritSentinelWeaponVaulting();
   inheritCompanionFrameVaulting();
   applyMechPartTradability();

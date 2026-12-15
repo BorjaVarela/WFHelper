@@ -14,10 +14,11 @@ import {
   modSetLabel,
   modSetProgress,
   modSlotOf,
+  ownedCollectionMods,
   parseModFilters,
   type ModCollectionFilters,
 } from "../../../../src/lib/inventory/modCollection.js";
-import type { ItemDbEntry } from "../../../../src/types/inventory.js";
+import type { ItemDbEntry, ParsedItem } from "../../../../src/types/inventory.js";
 
 const SYNTH_REFLEX = "/Lotus/Upgrades/Mods/Sets/Synth/WarframeSynthReflexMod";
 const SYNTH_DECONSTRUCT = "/Lotus/Upgrades/Mods/Sets/Synth/WarframeSynthDeconstructMod";
@@ -295,5 +296,94 @@ describe("helpers", () => {
         }),
       ),
     ).toEqual({ ...DEFAULT_MOD_FILTERS, ownership: "missing", slot: "aura", set: "Synth" });
+  });
+});
+
+describe("modSlotOf by compatName", () => {
+  const entry = (type: string, compat: string): Pick<ItemDbEntry, "type" | "mod"> => ({
+    type,
+    mod: { compat, sources: [] },
+  });
+
+  it("follows the compatibility over the WFCD type", () => {
+    // Intruder is typed "Warframe Mod" but fits the Parazon.
+    expect(modSlotOf(entry("Warframe Mod", "Parazon"))).toBe("parazon");
+    // Parry is typed "Warframe Mod" but fits melee weapons.
+    expect(modSlotOf(entry("Warframe Mod", "Melee"))).toBe("melee");
+    // Motus Setup is typed "Primary Mod" but fits shotguns.
+    expect(modSlotOf(entry("Primary Mod", "Shotgun"))).toBe("shotgun");
+    expect(modSlotOf(entry("Warframe Mod", "AURA"))).toBe("aura");
+    expect(modSlotOf(entry("Peculiar Mod", "WARFRAME"))).toBe("warframe");
+    expect(modSlotOf(entry("Companion Mod", "Sentinel"))).toBe("companion");
+    expect(modSlotOf(entry("Secondary Mod", "Pistol"))).toBe("secondary");
+  });
+
+  it("leaves a compat naming one frame or weapon to the card type", () => {
+    expect(modSlotOf(entry("Warframe Mod", "Frost"))).toBe("warframe");
+    expect(modSlotOf(entry("Primary Mod", "Soma Prime"))).toBe("primary");
+    expect(modSlotOf(entry("Melee Mod", "Skana"))).toBe("melee");
+    expect(modSlotOf(entry("Tektolyst Artifact Mod", "ANY"))).toBe("other");
+  });
+
+  it("files stances by their type, not the weapon class", () => {
+    expect(modSlotOf(entry("Stance Mod", "Daggers"))).toBe("stance");
+    expect(modSlotOf(entry("Posture Mod", "Claws"))).toBe("stance");
+    expect(modSlotOf(entry("Stance Mod", "Melee"))).toBe("stance");
+  });
+});
+
+describe("ownedCollectionMods", () => {
+  const PECULIAR = "/Lotus/Upgrades/CosmeticEnhancers/Peculiars/FlowerPowerMod";
+  const db: Record<string, ItemDbEntry> = {
+    ...DB,
+    [PECULIAR]: {
+      name: "Peculiar Bloom",
+      category: "Mod",
+      type: "Peculiar Mod",
+      tradable: true,
+      mod: { rarity: "Common", compat: "WARFRAME", sources: ["other"] },
+    },
+  };
+  const row = (internalName: string, name: string, inventoryGroup: string): ParsedItem =>
+    ({ internalName, name, inventoryGroup, amount: 1 }) as ParsedItem;
+  const items = [
+    row(PECULIAR, "Peculiar Bloom", "arcanes"),
+    row(`${SYNTH_DECONSTRUCT}#r0m5`, "Synth Deconstruct", "mods"),
+    row("/Lotus/Weapons/Tenno/Rifle/Braton", "Braton", "primary"),
+    row("/Lotus/Upgrades/Focus/Power/PowerNode", "Focus node", "mods"),
+  ];
+
+  it("takes every owned collection mod whatever group the inventory files it under", () => {
+    expect(ownedCollectionMods(items, db).map((item) => item.name)).toEqual([
+      "Peculiar Bloom",
+      "Synth Deconstruct",
+    ]);
+  });
+
+  it("keeps an owned arcane-grouped Peculiar mod from reading as missing", () => {
+    const missing = (list: ReadonlyArray<ParsedItem>) =>
+      buildMissingModItems(db, list).map((item) => item.name);
+    expect(missing(items.filter((item) => item.inventoryGroup === "mods"))).toContain(
+      "Peculiar Bloom",
+    );
+    expect(missing(ownedCollectionMods(items, db))).not.toContain("Peculiar Bloom");
+  });
+});
+
+describe("a standard card that shares its name with a Beginner row", () => {
+  const BEGINNER = "/Lotus/Upgrades/Mods/Warframe/Beginner/AvatarSlideBoostModBeginner";
+  const STANDARD = "/Lotus/Upgrades/Mods/Warframe/AvatarSlideBoostMod";
+  const mod = { rarity: "Uncommon", compat: "WARFRAME", sources: ["enemy"] };
+  const db: Record<string, ItemDbEntry> = {
+    [BEGINNER]: { name: "Maglev", category: "Mod", type: "Warframe Mod", mod },
+    [STANDARD]: { name: "Maglev", category: "Mod", type: "Warframe Mod", tradable: true, mod },
+  };
+  const ownedStandard = [{ internalName: `${STANDARD}#r0m3`, name: "Maglev", amount: 1 }];
+
+  it("lists the owned standard card under its rarity and adds no missing Maglev", () => {
+    expect(
+      matchesModFilters(ownedStandard[0], db, { ...DEFAULT_MOD_FILTERS, rarity: "Uncommon" }),
+    ).toBe(true);
+    expect(buildMissingModItems(db, ownedStandard)).toEqual([]);
   });
 });

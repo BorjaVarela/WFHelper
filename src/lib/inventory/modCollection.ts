@@ -122,10 +122,53 @@ const SLOT_BY_TYPE: Record<string, ModSlot> = {
   "Plexus Mod": "railjack",
 };
 
+/**
+ * Slot of a general compatName. WFCD types some cards by another family than the one they fit:
+ * Intruder is a "Warframe Mod" for the Parazon, Parry one for melee, Motus Setup a "Primary Mod"
+ * for shotguns. A compat naming one weapon, frame or companion type ("Soma Prime", "Frost",
+ * "Claws") is absent here and leaves the slot to the card type.
+ */
+const SLOT_BY_COMPAT: Record<string, ModSlot> = {
+  WARFRAME: "warframe",
+  AURA: "aura",
+  PRIMARY: "primary",
+  Rifle: "primary",
+  "Assault Rifle": "primary",
+  "Rifle (No Aoe)": "primary",
+  Sniper: "primary",
+  Bow: "primary",
+  Shotgun: "shotgun",
+  Pistol: "secondary",
+  "Pistol (No Aoe)": "secondary",
+  Thrown: "secondary",
+  Tome: "secondary",
+  Melee: "melee",
+  "Thrown Melee": "melee",
+  Parazon: "parazon",
+  Archwing: "archwing",
+  Archgun: "archwing",
+  Archmelee: "archwing",
+  Necramech: "necramech",
+  "K-Drive": "kdrive",
+  COMPANION: "companion",
+  ROBOTIC: "companion",
+  BEAST: "companion",
+  PREDASITE: "companion",
+  VULPAPHYLA: "companion",
+  Sentinel: "companion",
+  Moa: "companion",
+  Hound: "companion",
+  Kavat: "companion",
+  Kubrow: "companion",
+};
+
 export function modSlotOf(entry: Pick<ItemDbEntry, "type" | "mod"> | undefined): ModSlot {
   if (!entry) return "other";
-  if (entry.mod?.compat === "AURA") return "aura";
-  return SLOT_BY_TYPE[entry.type ?? ""] ?? "other";
+  const type = SLOT_BY_TYPE[entry.type ?? ""];
+  // Stances are filed by their card type: their compat is the weapon class ("Daggers", "Claws").
+  if (type === "stance") return type;
+  const compat = entry.mod?.compat;
+  return (compat ? SLOT_BY_COMPAT[compat] : undefined) ?? type ?? "other";
 }
 
 /** Rank-split rows key as `<uniqueName>#r<rank>m<max>`; the database knows the bare name. */
@@ -144,6 +187,18 @@ export function isMissingModRow(item: { internalName?: string }): boolean {
 
 function isCollectionMod(entry: ItemDbEntry | undefined): entry is ItemDbEntry & { mod: ModInfo } {
   return entry?.mod != null && (entry.category === "Mods" || entry.category === "Mod");
+}
+
+/**
+ * The owned rows that count toward the collection: every parsed item whose database entry is a
+ * collection mod, wherever the inventory files it. Peculiar mods sit under "arcanes", so a
+ * mods-group filter would leave them reading as missing.
+ */
+export function ownedCollectionMods<T extends Pick<ParsedItem, "internalName">>(
+  parsedItems: ReadonlyArray<T>,
+  itemDb: Record<string, ItemDbEntry>,
+): T[] {
+  return parsedItems.filter((item) => isCollectionMod(itemDb[modDbKey(item.internalName)]));
 }
 
 /** Every collectable mod the account owns no copy of, one row each, as owned-count-0 items. */

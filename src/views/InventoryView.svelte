@@ -71,6 +71,7 @@
     missingModItemsFor,
     modFilterOptions,
     modSetProgress,
+    ownedCollectionMods,
     parseModFilters,
     type ModCollectionFilters,
   } from "../lib/inventory/modCollection.js";
@@ -526,9 +527,7 @@
       : [];
   // The Mods tab can list the cards the account lacks; nothing else builds them.
   $: showsModCollection = filter === "mods";
-  $: ownedModItems = showsModCollection
-    ? $parsedItems.filter((item) => item.inventoryGroup === "mods")
-    : [];
+  $: ownedModItems = showsModCollection ? ownedCollectionMods($parsedItems, $itemDb) : [];
   // Unowned means nothing until an inventory is loaded, or every mod would be missing.
   $: inventoryLoaded = $inventoryData != null;
   $: missingModItems = showsModCollection
