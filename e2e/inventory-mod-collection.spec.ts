@@ -3,6 +3,7 @@ import { test, expect } from "@playwright/test";
 import {
   closeElectronTestHarness,
   launchElectronTestHarness,
+  openView,
   type ElectronTestHarness,
 } from "./electronTestHarness";
 
@@ -97,6 +98,39 @@ test.describe("Inventory mod collection", () => {
     await expect(page.locator('[data-mod-filter="set"]')).toHaveValue("");
     await expect(page.locator("[data-mod-filter-clear]")).toHaveCount(0);
     await expect.poll(async () => (await visibleNames(page)).length).toBeGreaterThan(100);
+  });
+
+  test("a missing mod opens its details, drop locations included", async () => {
+    const page = harness!.page;
+    await page.locator('[data-mod-filter="set"]').selectOption("Synth");
+    const card = page.locator(".item-card").filter({ hasText: "Synth Reflex" });
+    await card.hover();
+    await card.locator(".expand-link").click();
+
+    const detail = page.locator("[data-item-detail]");
+    await expect(detail).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator(".detail-panel")).toContainText("Orb Vallis");
+    await page.locator("[data-item-detail] .detail-close").click();
+    await expect(detail).toHaveCount(0);
+  });
+
+  test("list rows show a muted zero for missing mods", async ({
+    browserName: _browserName,
+  }, testInfo) => {
+    const page = harness!.page;
+    const setMode = async (mode: "cards" | "list") => {
+      await openView(page, "settings");
+      await page.locator('[data-tour-tab="appearance"]').click();
+      await page.locator('[data-appearance-tab="theme"]').click();
+      await page.locator(`[data-inventory-view-mode] [data-segment-value="${mode}"]`).click();
+      await openView(page, "inventory");
+    };
+    await setMode("list");
+    await expect(page.locator("[data-inventory-list]")).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator("[data-owned-zero]")).toHaveCount(3);
+    await page.screenshot({ path: testInfo.outputPath("mod-collection-list.png") });
+    await setMode("cards");
+    await page.locator("[data-mod-filter-clear]").click();
   });
 
   test("the choice survives a reload", async () => {
