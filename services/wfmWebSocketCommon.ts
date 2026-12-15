@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { app } from "electron";
 import WebSocket, { type RawData } from "ws";
 
 const WFM_WS_URL = "wss://ws.warframe.market/socket";
@@ -15,6 +16,8 @@ function generateWfmWsId(): string {
 export function createWfmWebSocket(options: { handshakeTimeout?: number } = {}): WebSocket {
   return new WebSocket(WFM_WS_URL, WFM_WS_PROTOCOL, {
     origin: WFM_WS_ORIGIN,
+    // Cloudflare answers 403 to handshakes without User-Agent; `ws` sends none.
+    headers: { "User-Agent": `WFHelper/${app.getVersion()}` },
     handshakeTimeout: options.handshakeTimeout,
     maxPayload: WFM_WS_MAX_PAYLOAD_BYTES,
     perMessageDeflate: false,
