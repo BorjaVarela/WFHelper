@@ -166,7 +166,7 @@ export function buildMissingModItems(
     const nameKey = name.toLowerCase();
     if (seenNames.has(nameKey)) continue;
     seenNames.add(nameKey);
-    const maxRank = entry.mod.maxRank ?? 0;
+    const maxRank = entry.mod.rankCap ?? 0;
     missing.push({
       ...buildParsedItemFromDb(uniqueName, entry, noOwnership),
       ...(entry.cardArt ? { cardArt: true as const } : {}),

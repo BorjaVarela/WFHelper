@@ -85,7 +85,7 @@ describe("buildModInfo", () => {
       set: "Synth",
       compat: "WARFRAME",
       augment: true,
-      maxRank: 3,
+      rankCap: 3,
       sources: ["bounty", "bounty@Venus", "enemy", "place:Venus"],
     });
   });

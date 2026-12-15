@@ -7,7 +7,8 @@ export interface ModInfo {
   /** WFCD compatName, e.g. "WARFRAME", "AURA", "Rifle". */
   compat?: string;
   augment?: true;
-  maxRank?: number;
+  /** Fusion limit. Not named maxRank: rank extraction finds that key anywhere in a db entry. */
+  rankCap?: number;
   /**
    * Sorted tags: drop kinds (`enemy`, `mission`, `bounty`, `syndicate`, `relic`, `other`), `place:<Planet>`
    * and `<kind>@<Planet>` for each drop that has both.
@@ -120,7 +121,7 @@ export function buildModInfo(row: ModRow): ModInfo | undefined {
   const rarity = text(row.rarity);
   const polarity = text(row.polarity);
   const compat = text(row.compatName);
-  const maxRank =
+  const rankCap =
     typeof row.fusionLimit === "number" && Number.isFinite(row.fusionLimit) && row.fusionLimit > 0
       ? row.fusionLimit
       : undefined;
@@ -130,7 +131,7 @@ export function buildModInfo(row: ModRow): ModInfo | undefined {
     ...(set ? { set } : {}),
     ...(compat ? { compat } : {}),
     ...(row.isAugment === true ? { augment: true as const } : {}),
-    ...(maxRank ? { maxRank } : {}),
+    ...(rankCap ? { rankCap } : {}),
     sources: sourceTags(row.drops, text(row.name)),
   };
 }

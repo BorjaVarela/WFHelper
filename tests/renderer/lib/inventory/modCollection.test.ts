@@ -35,7 +35,7 @@ const DB: Record<string, ItemDbEntry> = {
     mod: {
       rarity: "Rare",
       set: "Synth",
-      maxRank: 3,
+      rankCap: 3,
       sources: ["bounty", "bounty@Venus", "enemy", "place:Venus"],
     },
   },
@@ -44,7 +44,7 @@ const DB: Record<string, ItemDbEntry> = {
     category: "Mods",
     type: "Warframe Mod",
     tradable: true,
-    mod: { rarity: "Rare", set: "Synth", maxRank: 5, sources: ["enemy"] },
+    mod: { rarity: "Rare", set: "Synth", rankCap: 5, sources: ["enemy"] },
   },
   [SYNTH_FIBER]: {
     name: "Synth Fiber",
@@ -54,7 +54,7 @@ const DB: Record<string, ItemDbEntry> = {
     mod: {
       rarity: "Rare",
       set: "Synth",
-      maxRank: 5,
+      rankCap: 5,
       sources: ["bounty", "bounty@Venus", "place:Venus"],
     },
   },
@@ -73,7 +73,7 @@ const DB: Record<string, ItemDbEntry> = {
     mod: {
       rarity: "Common",
       compat: "Rifle",
-      maxRank: 10,
+      rankCap: 10,
       sources: ["mission", "mission@Mars", "place:Mars"],
     },
   },
