@@ -103,6 +103,18 @@ describe("buildModInfo places", () => {
   });
 });
 
+describe("open-world jobs without the word bounty", () => {
+  it("files Profit-Taker and Plague Star stages as bounties on their planet", () => {
+    expect(
+      classifyDropLocation("Venus/Orb Vallis (Level 40 - 60 PROFIT-TAKER - PHASE 1), Rotation A"),
+    ).toEqual({ kind: "bounty", place: "Venus" });
+    expect(classifyDropLocation("Earth/Cetus (Level 15 - 25 Plague Star)")).toEqual({
+      kind: "bounty",
+      place: "Earth",
+    });
+  });
+});
+
 describe("buildModInfo", () => {
   const synthReflex = {
     category: "Mods",

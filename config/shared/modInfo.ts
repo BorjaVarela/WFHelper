@@ -67,8 +67,10 @@ export function classifyDropLocation(location: string): { kind: ModSourceKind; p
   // "Dark Refractory, Deimos/..." is a Deimos tileset: file it under the planet.
   const prefix = slash > 0 ? location.slice(0, slash) : "";
   let place = prefix ? prefix.slice(prefix.lastIndexOf(",") + 1).trim() || undefined : undefined;
-  // Only the words say "bounty"; a level range alone also tags "Kuva Lich Agor Rok (Level 70 - 79)".
-  if (/Bounty|Isolation Vault/.test(location)) {
+  // Only the words say "bounty" for slashless text: "Kuva Lich Agor Rok (Level 70 - 79)" is an
+  // enemy. Behind a slash a level range is an open-world job: "Venus/Orb Vallis (Level 40 - 60
+  // PROFIT-TAKER - PHASE 1)", "Earth/Cetus (Level 15 - 25 Plague Star)".
+  if (/Bounty|Isolation Vault/.test(location) || (place && /\(Level \d+ - \d+/.test(location))) {
     // "Höllvania (Level  115 - 120 WF1999 Bounty), Rotation C" has no slash: the place leads the text.
     const paren = location.indexOf(" (");
     if (!place && slash < 0 && paren > 0) place = location.slice(0, paren).trim() || undefined;
