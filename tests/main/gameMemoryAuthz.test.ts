@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 
 import {
   bestAuthz,
+  tiedAuthzCandidates,
   createAuthzScanDiagnostics,
   parseAuthzAt,
   scanBufferForAuthz,
@@ -302,5 +303,24 @@ describe("scanBufferForAuthz login JSON extractor", () => {
     const counts = new Map<string, number>();
     scanBufferForAuthz(chunkB, counts);
     expect(counts.get(`?accountId=${ACC}&nonce=99`)).toBe(1);
+  });
+
+  it("tiedAuthzCandidates returns every leader, not null", () => {
+    const other = `?accountId=ffffffffffffffffffffffff&nonce=99`;
+    const low = `?accountId=aaaaaaaaaaaaaaaaaaaaaaaa&nonce=7`;
+    const counts = new Map([
+      [VALID, 2],
+      [low, 1],
+      [other, 2],
+    ]);
+    expect(tiedAuthzCandidates(counts)).toEqual([VALID, other]);
+    expect(
+      tiedAuthzCandidates(
+        new Map([
+          [VALID, 3],
+          [other, 1],
+        ]),
+      ),
+    ).toEqual([VALID]);
   });
 });

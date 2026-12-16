@@ -298,6 +298,9 @@ class InventoryHttpError extends Error {
   }
 }
 
+// Cap on tied authz candidates tried per run, so a noisy scan can't spam the API.
+const MAX_AUTH_CANDIDATES = 8;
+
 function isAuthRejection(err: unknown): boolean {
   return err instanceof InventoryHttpError && (err.status === 401 || err.status === 403);
 }
@@ -344,6 +347,7 @@ async function runOnceLinux(): Promise<boolean> {
   });
 
   if (!result?.authz) {
+    if (result?.candidates?.length) return runAmbiguousCandidates(result.candidates, dest, pid);
     if (result?.reason === "process-not-found") {
       log.warn("Warframe is not running - start the game and log in first.");
       return settleRun(false, "game-not-running");
@@ -368,6 +372,36 @@ async function runOnceLinux(): Promise<boolean> {
     log.error("Inventory fetch failed:", err instanceof Error ? err.message : String(err));
     return settleRun(false);
   }
+}
+
+// Tied scan matches: known account first, then 401/403 moves to the next one;
+// network/5xx errors stop the run. All rejected counts as a missing auth.
+async function runAmbiguousCandidates(
+  tied: string[],
+  dest: string,
+  pid: number | null,
+): Promise<boolean> {
+  const known = codexProfile.getKnownAccountId();
+  const rank = (a: string) => (known && a.includes(`accountId=${known}&`) ? 0 : 1);
+  const list = tied
+    .map((a, i) => ({ a, i }))
+    .sort((x, y) => rank(x.a) - rank(y.a) || x.i - y.i)
+    .map((x) => x.a)
+    .slice(0, MAX_AUTH_CANDIDATES);
+  for (const [i, authz] of list.entries()) {
+    try {
+      await fetchInventoryWithAuthz(authz, dest);
+      log.info(`Auth acquired from game memory (ambiguous, candidate ${i + 1}/${list.length})`);
+      if (pid) _cachedAuth = { authz, pid };
+      return settleRun(true);
+    } catch (err) {
+      if (isAuthRejection(err)) continue;
+      log.error("Inventory fetch failed:", err instanceof Error ? err.message : String(err));
+      return settleRun(false);
+    }
+  }
+  log.warn(`All ${list.length} ambiguous auth candidates were rejected`);
+  return settleRun(false, await classifyNotLoggedIn());
 }
 
 export function runOnce(): Promise<boolean> {
