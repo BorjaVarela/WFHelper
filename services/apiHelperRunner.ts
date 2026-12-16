@@ -28,6 +28,12 @@ const DEFAULT_POLL_INTERVAL_MS = 10 * 60 * 1000; // 10 minutes
 const LOCAL_FAILURE_RETRY_MS = 90 * 1000;
 // Hard kill the helper if it hasn't exited after this long. Normal runs are <5s.
 const HELPER_SPAWN_TIMEOUT_MS = 60 * 1000;
+// File protocol for external refresh requests (e.g. a Claude Code hook).
+const REFRESH_REQUEST_FILE = "refresh-request";
+const REFRESH_RESULT_FILE = "refresh-result.json";
+// A fetch newer than this answers a request without touching the API again.
+const REFRESH_FRESH_MS = 30 * 1000;
+const REFRESH_WAIT_STEP_MS = 250;
 const NETWORK_TIMEOUT_MS = 30_000;
 const MAX_RELEASE_METADATA_BYTES = 1024 * 1024;
 // Real inventories are already ~0.9 MiB and only grow; keep this well above them.
@@ -92,6 +98,8 @@ let _lastRunReason: HelperRunReason | null = null;
 let _exePath: string | null = null;
 let _runAndNotify: (() => void) | null = null;
 let _waitingForGame = false;
+let _refreshWatcher: fs.FSWatcher | null = null;
+let _refreshDraining = false;
 
 /** Only a sample that answered counts; unknown still runs the helper. */
 function gameKnownClosed(): boolean {
@@ -581,6 +589,76 @@ async function fetchInventoryWithAuthz(authz: string, destPath: string): Promise
   throw authErr ?? lastErr ?? new Error("All inventory hosts failed");
 }
 
+interface RefreshOutcome {
+  ok: boolean;
+  reason: string;
+}
+
+/** Atomic write so a reader never sees a half-written result. */
+function writeRefreshResult(dir: string, requestId: string, outcome: RefreshOutcome): void {
+  const target = path.join(dir, REFRESH_RESULT_FILE);
+  const tmp = `${target}.${process.pid}.tmp`;
+  const mtime = getInventoryMtime();
+  const body = {
+    requestId,
+    ok: outcome.ok,
+    reason: outcome.reason,
+    finishedAt: new Date().toISOString(),
+    inventoryMtime: mtime === null ? null : new Date(mtime).toISOString(),
+  };
+  fs.writeFileSync(tmp, JSON.stringify(body));
+  fs.renameSync(tmp, target);
+}
+
+/** Consume `refresh-request` (read id, delete) and answer each one through `refresh`.
+ * Requests that land while draining are picked up by the loop. */
+async function drainRefreshRequests(
+  dir: string,
+  refresh: () => Promise<RefreshOutcome>,
+): Promise<void> {
+  if (_refreshDraining) return;
+  _refreshDraining = true;
+  try {
+    const requestPath = path.join(dir, REFRESH_REQUEST_FILE);
+    while (_pollingActive && fs.existsSync(requestPath)) {
+      let requestId: string;
+      try {
+        requestId = (fs.readFileSync(requestPath, "utf8").split(/\r?\n/)[0] ?? "").trim();
+        fs.unlinkSync(requestPath);
+      } catch {
+        return;
+      }
+      if (!requestId) continue;
+      const outcome = await refresh();
+      try {
+        writeRefreshResult(dir, requestId.slice(0, 200), outcome);
+      } catch (err) {
+        log.warn(
+          "Could not write refresh result:",
+          err instanceof Error ? err.message : String(err),
+        );
+      }
+    }
+  } finally {
+    _refreshDraining = false;
+  }
+}
+
+function startRefreshWatcher(dir: string, refresh: () => Promise<RefreshOutcome>): void {
+  if (_refreshWatcher) return;
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    _refreshWatcher = fs.watch(dir, (_event, name) => {
+      if (name === null || name === REFRESH_REQUEST_FILE) void drainRefreshRequests(dir, refresh);
+    });
+    _refreshWatcher.on("error", (err) => log.warn("Refresh watcher error:", err.message));
+  } catch (err) {
+    log.warn("Refresh watcher unavailable:", err instanceof Error ? err.message : String(err));
+    return;
+  }
+  void drainRefreshRequests(dir, refresh);
+}
+
 /** Preserve the inventory mtime cooldown across restarts.
  * `onRunComplete` lets first-run installs attach their initially absent file. */
 export function startPolling(
@@ -622,30 +700,57 @@ export function startPolling(
     }, delay);
   };
 
-  const runAndNotify = () => {
+  const runAndNotify = (): Promise<boolean> => {
     _waitingForGame = false;
-    void runOnce().then((ok) => {
+    return runOnce().then((ok) => {
       try {
         onRunComplete?.(ok);
       } catch (err) {
         log.warn("onRunComplete handler threw:", err instanceof Error ? err.message : String(err));
       }
       scheduleNext();
+      return ok;
     });
   };
   _runAndNotify = runAndNotify;
 
   // Settles exactly as the helper's own exit 1 would, so a later login still
   // gets its fast fetch; only the spawn is saved.
-  const runScheduled = () => {
-    if (_running || !gameKnownClosed()) {
-      runAndNotify();
-      return;
-    }
+  const runScheduled = (): Promise<boolean> => {
+    if (_running || !gameKnownClosed()) return runAndNotify();
     if (!_waitingForGame) log.info("Warframe is not running - helper runs wait for the game");
     _waitingForGame = true;
     settleRun(false, "game-not-running");
     scheduleNext();
+    return Promise.resolve(false);
+  };
+
+  // An external request rides the normal poll path so it counts as a poll: both
+  // timers are cleared and runScheduled's scheduleNext restarts the interval
+  // (or the short retry on a local failure) from this run.
+  const refresh = async (): Promise<RefreshOutcome> => {
+    const waited = _running;
+    while (_running && _pollingActive) {
+      await new Promise((r) => setTimeout(r, REFRESH_WAIT_STEP_MS));
+    }
+    const outcome = (): RefreshOutcome => ({
+      ok: _lastRunOk === true,
+      reason: _lastRunOk === true ? "ok" : (_lastRunReason ?? "error"),
+    });
+    if (waited) return outcome();
+    if (_lastRunOk === true && _lastRunAt !== null && Date.now() - _lastRunAt < REFRESH_FRESH_MS) {
+      return { ok: true, reason: "fresh" };
+    }
+    if (_startupTimer) {
+      clearTimeout(_startupTimer);
+      _startupTimer = null;
+    }
+    if (_pollTimer) {
+      clearTimeout(_pollTimer);
+      _pollTimer = null;
+    }
+    await runScheduled();
+    return outcome();
   };
 
   if (initialDelay === 0) {
@@ -664,6 +769,8 @@ export function startPolling(
       runScheduled();
     }, initialDelay);
   }
+
+  startRefreshWatcher(getInventoryDir(), refresh);
 }
 
 export function runAfterGameLogin(): void {
@@ -701,6 +808,10 @@ export function stopPolling(): void {
   _pollingActive = false;
   _runAndNotify = null;
   _waitingForGame = false;
+  if (_refreshWatcher) {
+    _refreshWatcher.close();
+    _refreshWatcher = null;
+  }
   if (_startupTimer) {
     clearTimeout(_startupTimer);
     _startupTimer = null;
