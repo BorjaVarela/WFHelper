@@ -6,7 +6,14 @@ import rotation from "../fixtures/world/bountyRotation-2026-12-16.json";
 
 // parseRaw returns Record<string, unknown>; shape only what these tests read.
 interface ParsedWorldState {
-  fissures: Array<{ tier: string; missionType: string; isStorm?: boolean; isTau?: boolean }>;
+  fissures: Array<{
+    tier: string;
+    missionType: string;
+    isStorm?: boolean;
+    isTau?: boolean;
+    isHard?: boolean;
+    nodeId?: string;
+  }>;
   voidTrader?: {
     location?: string;
     inventory: Array<{ uniqueName: string; ducats?: number; credits?: number }>;
@@ -279,6 +286,23 @@ describe("worldStateParser.parseRaw", () => {
       ["Racket", true],
       ["Mayhem", true],
       ["Mayhem", false],
+    ]);
+  });
+
+  it("files Tau fissures the world state marks Hard under normal, as the game does", () => {
+    const now = Date.now();
+    const parsed = parseRaw({
+      ActiveMissions: [
+        { Modifier: "VoidT6", MissionType: "MT_CONVOY_DEFENSE", Node: "TauNode156", Hard: true },
+        { Modifier: "VoidT6", MissionType: "MT_DEFENSE", Node: "TauNode155" },
+        { Modifier: "VoidT3", MissionType: "MT_SURVIVAL", Node: "SolNode310", Hard: true },
+      ].map((m) => ({ ...m, Expiry: dateLong(now + 60_000) })),
+    });
+
+    expect(parsed.fissures.map((f) => [f.nodeId, f.isTau, f.isHard])).toEqual([
+      ["TauNode156", true, false],
+      ["TauNode155", true, false],
+      ["SolNode310", false, true],
     ]);
   });
 
