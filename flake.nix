@@ -119,8 +119,6 @@
 
             # --no-sandbox: Electron's SUID sandbox cannot work from the
             # read-only store (upstream's own entry passes it for that reason).
-            # --password-store=gnome-libsecret: keeps the warframe.market sign-in
-            # in gnome-keyring instead of Electron's basic store.
             # prlimit --core=0: a crashing Electron process dumps ~10 GB of
             # mostly zeroed address space, which can stall the desktop for
             # minutes while systemd-coredump compresses it. Crashpad still
@@ -128,7 +126,7 @@
             makeWrapper ${pkgs.util-linux}/bin/prlimit $out/bin/wfhelper \
               --add-flags "--core=0 --" \
               --add-flags "$out/share/wfhelper/wfhelper" \
-              --add-flags "--no-sandbox --password-store=gnome-libsecret"
+              --add-flags "--no-sandbox"
           '';
 
           preFixup = ''
@@ -138,7 +136,7 @@
           meta = {
             description = "Unofficial Warframe companion with inventory, market and overlay tools";
             homepage = "https://wfhelper.com";
-            downloadPage = "https://github.com/WFHelper/WFHelper/releases";
+            downloadPage = "https://github.com/SunlessDantes/WFHelper/releases";
             license = pkgs.lib.licenses.mit;
             platforms = [ "x86_64-linux" ];
             mainProgram = "wfhelper";
@@ -162,9 +160,10 @@
         wfhelper = mkPackage final;
       };
 
-      # NixOS integration: installs the package and, by default, lifts Yama so
-      # the inventory can be read from the running game. Turn allowGameMemory
-      # off to keep the kernel default and use a JSON/AlecaFrame import instead.
+      # NixOS integration: installs the package and can lift Yama so the
+      # inventory can be read from the running game. allowGameMemory is off by
+      # default; turn it on to set ptrace_scope = 0 instead of using a
+      # JSON/AlecaFrame import.
       nixosModules.default =
         {
           config,
@@ -181,12 +180,13 @@
 
             allowGameMemory = lib.mkOption {
               type = lib.types.bool;
-              default = true;
+              default = false;
               description = ''
                 Set kernel.yama.ptrace_scope to 0 so WFHelper can read the
                 running game's memory for the inventory and mission tracking.
-                This lets any program read the memory of your other processes;
-                disable it to use the JSON or AlecaFrame import instead.
+                This lets any program read the memory of your other processes.
+                It is off by default; without it, use the JSON or AlecaFrame
+                import instead.
               '';
             };
           };

@@ -91,10 +91,11 @@ Or add it to a flake-based configuration:
 }
 ```
 
-`programs.wfhelper.allowGameMemory` defaults to `true` and sets
-`kernel.yama.ptrace_scope = 0` so the inventory can be read from the running
-game. Set it to `false` to keep the kernel default and use the JSON or
-AlecaFrame import instead. Without the module, add
+`programs.wfhelper.allowGameMemory` defaults to `false`. Set it to `true` to
+set `kernel.yama.ptrace_scope = 0` so the inventory can be read from the
+running game; this lets any program read the memory of your other processes.
+Leave it off to keep the kernel default and use the JSON or AlecaFrame import
+instead. Without the module, add
 `inputs.wfhelper.packages.${pkgs.system}.default` to
 `environment.systemPackages` and set the sysctl yourself, or apply
 `inputs.wfhelper.overlays.default` and use `pkgs.wfhelper`.
