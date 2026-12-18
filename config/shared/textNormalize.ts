@@ -1,7 +1,7 @@
 /** Capitalises each word of a lowercased base, hyphenated parts included, for the
  *  lowercase keys and upper-case game strings the world data mixes. */
 export function titleCase(value: string): string {
-  return value.toLowerCase().replace(/(^|[\s-])\S/g, (c) => c.toUpperCase());
+  return value.toLowerCase().replace(/(?<=^|[\s(-])\S/g, (c) => c.toUpperCase());
 }
 
 /** Folds accents and the n-tilde to their base letter ("Neuropticas" reads as "neuropticas"). */
