@@ -1,3 +1,10 @@
+import {
+  RIVEN_STAT_TAGS,
+  statTagToDisplayName,
+  statTagToLocTag,
+} from "../../config/shared/rivenStatDisplayNames";
+import { getLocaleNames } from "../../services/gameLocale";
+import { statLabelFromTemplate } from "../../services/rivenStatLabels";
 import { levenshteinDistance } from "../../services/rewardScannerUtils";
 
 const RIVEN_STAT_ALIAS_REPLACEMENTS: ReadonlyArray<[RegExp, string]> = Object.freeze([
@@ -90,6 +97,67 @@ const KNOWN_RIVEN_STATS: ReadonlyArray<string> = Object.freeze([
   "Zoom",
 ]);
 
+const SPANISH_NAME_PARTICLE = String.raw`(?:\bde\s+(?:los\s+|las\s+)?|\bdel\s+)?`;
+// The CH dictionary has no enie: "dano" reads as dano, dafio, daiio or dario.
+const LOST_ENIE = "(?:n|fi|ii|ni|ri)";
+
+function foldAccents(text: string): string {
+  return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+let spanishStatPatterns: Array<[RegExp, string]> | null = null;
+
+// DE's own Spanish stat strings (the dict the stat labels already use) name each riven
+// stat, so the vocabulary is derived from it instead of kept as a second table.
+function getSpanishStatPatterns(): Array<[RegExp, string]> {
+  if (spanishStatPatterns) return spanishStatPatterns;
+  const names = getLocaleNames("es");
+  const entries: Array<{ label: string; canonical: string }> = [];
+  const add = (locTag: string | null, canonical: string): void => {
+    const template = locTag ? names[locTag] : undefined;
+    const label = template ? statLabelFromTemplate(template) : null;
+    if (label) entries.push({ label: label.toLowerCase(), canonical });
+  };
+  for (const tag of RIVEN_STAT_TAGS) {
+    // Slide attack's display name is only "Slide Attack"; the card text is the full stat.
+    const canonical =
+      tag === "SlideAttackCritChanceMod"
+        ? "Critical Chance for Slide Attack"
+        : statTagToDisplayName(tag);
+    add(statTagToLocTag(tag), canonical);
+  }
+  // Melee shares the fire-rate tag but reads "Velocidad de ataque".
+  add(statTagToLocTag("WeaponFireRateMod", true), "Attack Speed");
+  // Longest first, so "dano cuerpo a cuerpo" is taken before the bare "dano".
+  entries.sort((a, b) => b.label.length - a.label.length);
+  spanishStatPatterns = entries.map(({ label, canonical }) => {
+    const body = label
+      .split(/\s+/)
+      .map((word) =>
+        word
+          .split("\u00f1")
+          .map((part) => foldAccents(part).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+          .join(LOST_ENIE),
+      )
+      .join(String.raw`\s+`);
+    // A trait-lock padlock can glue one stray letter onto the end of the line.
+    const pattern = `(?<![a-z])${SPANISH_NAME_PARTICLE}${body}(?:[a-z](?=[ \\t]*$))?(?![a-z])`;
+    return [new RegExp(pattern, "gim"), canonical] as [RegExp, string];
+  });
+  return spanishStatPatterns;
+}
+
+/** Rewrites Spanish stat names to the English ones the rest of the scan speaks. */
+function translateSpanishStats(raw: string): string {
+  let text = foldAccents(raw);
+  for (const [pattern, canonical] of getSpanishStatPatterns()) {
+    text = text.replace(pattern, canonical);
+  }
+  // "(x2 para arcos)" qualifier of fire rate; the head or tail may be clipped.
+  text = text.replace(/\(\s*x\d+\s*para[^)\n]*\)?/gi, "");
+  return text;
+}
+
 export interface RivenStat {
   name: string;
   positive: boolean;
@@ -128,7 +196,7 @@ const X_VALUE = new RegExp(String.raw`x\s*(\d+\.?\d*)` + NUMBER_END, "gi");
 const SIGNED_VALUE = new RegExp(String.raw`[+\-\u2013]\s*(\d+\.?\d*)` + NUMBER_END, "g");
 
 function preprocessOcrText(raw: string): string {
-  let text = raw.replace(TRAIT_LOCK_TAIL, "$1");
+  let text = translateSpanishStats(raw).replace(TRAIT_LOCK_TAIL, "$1");
   // The padlock leading a locked stat can read as a digit ("8 +99,5%"); glued to a
   // multiplier, "8x1,51" collapsed to "81.51" and the stat lost its value.
   text = text.replace(/^\d(?=x\s*\d)/gim, "");

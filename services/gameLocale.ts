@@ -96,6 +96,11 @@ export function localizeName(nameKey: string | null | undefined, fallback: strin
   return activeNames[nameKey] || fallback;
 }
 
+/** Name table of one language regardless of the active one; empty when none ships. */
+export function getLocaleNames(code: GameLocale): NameMap {
+  return loadNames(code);
+}
+
 /** Active game language code, for callers that pick a whole DE dictionary. */
 export function getGameLocale(): string {
   return activeLocale;

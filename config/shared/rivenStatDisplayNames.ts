@@ -74,6 +74,9 @@ const STAT_TAG_TO_LOC_TAG: Record<string, string> = {
   WeaponMeleeComboBonusOnHitMod: "/Lotus/Language/Upgrades/MeleeComboGainExtraChance",
 };
 
+/** Every upgrade tag a riven stat can roll, for callers that walk the whole vocabulary. */
+export const RIVEN_STAT_TAGS: readonly string[] = Object.freeze(Object.keys(STAT_TAG_TO_LOC_TAG));
+
 const MELEE_ATTACK_SPEED_LOC_TAG = "/Lotus/Language/Upgrades/WeaponMeleeAttackSpeed";
 
 /** `/Lotus/Language/...` key of the stat's DE string, or null when the tag has none. */
