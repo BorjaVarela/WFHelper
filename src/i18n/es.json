@@ -1408,6 +1408,7 @@
   "settings.showUnownedInventoryHint": "Los warframes, armas, compañeros y arcanos que no tienes aparecen en gris en sus respectivas pestañas del inventario. Usa el filtro «En posesión» para acotar la lista. La pestaña «Todo» sigue mostrando solo lo que tienes.",
   "settings.hideFoundryPending": "Ocultar planos pendientes en la Fundición",
   "settings.autoFocusSearch": "Enfocar el campo de búsqueda al abrir una pestaña",
+  "settings.dateFormat": "Formato de fecha",
   "settings.betaUpdates": "Actualizaciones beta",
   "settings.betaUpdatesHint": "Ofrecer también versiones beta. Las betas traen novedades antes, pero pueden tener errores.",
   "settings.inGameMessageNotifications": "Notificaciones de mensajes del juego",

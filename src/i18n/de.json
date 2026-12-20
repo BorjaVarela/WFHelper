@@ -573,6 +573,7 @@
   "settings.showUnownedInventoryHint": "Warframes, Waffen, Begleiter und Arkana, die du nicht besitzt, erscheinen in den jeweiligen Inventar-Tabs ausgegraut. Mit dem Filter „Im Besitz“ kannst du die Liste eingrenzen. Unter „Alles“ siehst du weiterhin nur Gegenstände, die du besitzt.",
   "settings.hideFoundryPending": "Blaupausen ausblenden, die in der Schmiede warten",
   "settings.autoFocusSearch": "Suchfeld beim Öffnen eines Tabs fokussieren",
+  "settings.dateFormat": "Datumsformat",
   "settings.betaUpdates": "Beta-Updates",
   "settings.betaUpdatesHint": "Auch Beta-Versionen anbieten. Betas bringen neue Funktionen zuerst, können aber Fehler enthalten.",
   "settings.inGameMessageNotifications": "Benachrichtigungen für Ingame-Nachrichten",

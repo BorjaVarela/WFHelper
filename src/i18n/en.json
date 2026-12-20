@@ -1539,6 +1539,7 @@
   "settings.showUnownedInventoryHint": "Warframes, weapons, companions and arcanes you don’t own appear greyed out in their Inventory tabs. Use the Owned filter to narrow the list. Everything still shows only items you own.",
   "settings.hideFoundryPending": "Hide blueprints waiting in the foundry",
   "settings.autoFocusSearch": "Focus the search field when a tab opens",
+  "settings.dateFormat": "Date format",
   "settings.betaUpdates": "Beta updates",
   "settings.betaUpdatesHint": "Also offer beta releases. Betas get new features first but may have bugs.",
   "settings.inGameMessageNotifications": "In-game message notifications",

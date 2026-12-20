@@ -1527,6 +1527,7 @@
   "settings.showUnownedInventoryHint": "未拥有的战甲、武器、同伴和赋能会在库存的相应标签页中灰显。可按「已拥有」筛选。「全部物品」仍只显示已拥有的物品。",
   "settings.hideFoundryPending": "隐藏锻造中待领取的蓝图",
   "settings.autoFocusSearch": "打开标签页时自动聚焦搜索框",
+  "settings.dateFormat": "日期格式",
   "settings.betaUpdates": "测试版更新",
   "settings.betaUpdatesHint": "同时提供测试版。测试版会更早获得新功能，但可能存在问题。",
   "settings.inGameMessageNotifications": "游戏内消息通知",
