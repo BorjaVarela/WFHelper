@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   scan: vi.fn(),
   pid: vi.fn(),
   get: vi.fn(),
+  knownId: vi.fn(),
 }));
 
 vi.mock("electron", () => ({
@@ -31,6 +32,7 @@ vi.mock("../../services/eeLogPath", () => ({ resolveEeLogPath: () => null }));
 vi.mock("../../services/codexProfile", () => ({
   noteAuthz: vi.fn(),
   noteInventorySnapshot: vi.fn(),
+  getKnownAccountId: h.knownId,
 }));
 vi.mock("../../services/warframeStatus", () => ({
   getWarframeProcessState: () => true,
@@ -71,6 +73,7 @@ beforeEach(async () => {
   vi.resetModules();
   vi.clearAllMocks();
   h.pid.mockReturnValue(100);
+  h.knownId.mockReturnValue(null);
   runner = await import("../../services/apiHelperRunner");
 });
 
@@ -148,5 +151,61 @@ describe("linux authz cache", () => {
     await expect(runner.runOnce()).resolves.toBe(false);
     expect(h.get.mock.calls.length).toBe(before);
     expect(runner.getStatus().lastRunReason).toBe("not-logged-in");
+  });
+});
+
+describe("linux ambiguous authz candidates", () => {
+  const cand = (c: string, n: number) => `?accountId=${c.repeat(24)}&nonce=${n}`;
+  const [C1, C2, C3] = [cand("1", 1), cand("2", 2), cand("3", 3)];
+  const tie = (...candidates: string[]) =>
+    ({ authz: null, reason: "crumbs-ambiguous", candidates }) as const;
+
+  it("skips a rejected candidate, saves the inventory and caches the winner", async () => {
+    h.scan.mockResolvedValueOnce(tie(C1, C2, C3));
+    respondWith(401, 401, 200);
+    await expect(runner.runOnce()).resolves.toBe(true);
+    expect(fetchedUrls().filter((u) => u.includes("api.warframe.com"))).toHaveLength(2);
+    expect(fetchedUrls().at(-1)).toContain(C2);
+
+    h.scan.mockResolvedValue({ authz: null, reason: "crumbs-not-found" });
+    respondWith(200);
+    await expect(runner.runOnce()).resolves.toBe(true);
+    expect(fetchedUrls().at(-1)).toContain(C2);
+  });
+
+  it("classifies as not-logged-in and caches nothing when all are rejected", async () => {
+    h.scan.mockResolvedValueOnce(tie(C1, C2));
+    respondWith(401, 401, 401, 401);
+    await expect(runner.runOnce()).resolves.toBe(false);
+    expect(runner.getStatus().lastRunReason).toBe("not-logged-in");
+
+    h.scan.mockResolvedValue({ authz: null, reason: "crumbs-not-found" });
+    const before = h.get.mock.calls.length;
+    await expect(runner.runOnce()).resolves.toBe(false);
+    expect(h.get.mock.calls.length).toBe(before);
+  });
+
+  it("tries the candidate matching the known account id first", async () => {
+    h.knownId.mockReturnValue("3".repeat(24));
+    h.scan.mockResolvedValueOnce(tie(C1, C2, C3));
+    respondWith(200);
+    await expect(runner.runOnce()).resolves.toBe(true);
+    expect(fetchedUrls()[0]).toContain(C3);
+  });
+
+  it("stops on a non-auth failure instead of trying more candidates", async () => {
+    h.scan.mockResolvedValueOnce(tie(C1, C2));
+    respondWith(500, 500);
+    await expect(runner.runOnce()).resolves.toBe(false);
+    expect(fetchedUrls()).toHaveLength(2);
+    expect(runner.getStatus().lastRunReason).toBe("error");
+  });
+
+  it("keeps the single-winner path unchanged", async () => {
+    h.scan.mockResolvedValueOnce({ authz: C1, reason: "ok-2x" });
+    respondWith(401, 401);
+    await expect(runner.runOnce()).resolves.toBe(false);
+    expect(fetchedUrls()).toHaveLength(2);
+    expect(fetchedUrls().every((u) => u.includes(C1))).toBe(true);
   });
 });
