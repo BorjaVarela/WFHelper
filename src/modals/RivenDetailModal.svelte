@@ -6,6 +6,7 @@
   import { invoke, send, tradeInvoke } from "../lib/ipc.js";
   import { gradeColor, attrGradeColor, dispoStars } from "../lib/rivenGradeColors.js";
   import DetailModalBase from "./DetailModalBase.svelte";
+  import RivenPolarityIcon from "../components/RivenPolarityIcon.svelte";
   import WfmRivenUnavailable from "../components/WfmRivenUnavailable.svelte";
   import type { WfmContract } from "../types/market.js";
   import {
@@ -552,9 +553,12 @@
             ? shownListings
             : shownListings.slice(0, DEFAULT_LISTING_COUNT)}
           {@const hiddenCount = shownListings.length - visibleListings.length}
-          <div class="grid grid-cols-2 gap-2.5">
+          <div class="grid grid-cols-3 max-[760px]:grid-cols-2 max-[500px]:grid-cols-1 gap-2.5">
             {#each visibleListings as { listing, pct, matchedNames }}
-              <div class="similar-card" data-similar-listing={listing.id}>
+              <div
+                class="similar-card flex flex-col gap-1.5 rounded-lg border border-border-subtle bg-bg-surface/60 px-3 py-2.5 transition-[border-color] duration-150 hover:border-border"
+                data-similar-listing={listing.id}
+              >
                 <div class="flex items-center gap-2 font-display text-xs">
                   <span
                     class="py-0.5 px-1.5 rounded font-bold text-xs {pct >= 75
@@ -566,24 +570,41 @@
                   <span class="font-bold text-accent-bright"
                     >{listing.buyoutPrice ?? listing.startingPrice ?? listing.platinum}p</span
                   >
+                  <RivenPolarityIcon
+                    polarity={listing.polarity}
+                    size={14}
+                    className="shrink-0 object-contain"
+                  />
                   <span class="text-text-muted ml-auto"
                     >{$tr("rivens.detail.rerolls", { count: listing.rerolls })}</span
                   >
                 </div>
-                <div class="flex flex-col gap-0.5">
+                <div
+                  class="grid w-fit max-w-full grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2.5 gap-y-0.5"
+                >
                   {#each listing.stats as s}
                     {@const isMatch = matchedNames.has(s.name.toLowerCase())}
-                    <div
-                      class="font-display text-xs whitespace-nowrap overflow-hidden text-ellipsis {s.positive
+                    {@const statText = `${formatRivenListingStatValue(s)} ${rivenNameLabel(s.name, $rivenStatNames)}`}
+                    <span
+                      class="min-w-0 truncate font-display text-xs {s.positive
                         ? 'text-success'
                         : 'text-danger'} {!isMatch ? 'opacity-40 line-through' : ''}"
+                      title={statText}
                     >
-                      {formatRivenListingStatValue(s)}
-                      {rivenNameLabel(s.name, $rivenStatNames)}
-                    </div>
+                      {statText}
+                    </span>
+                    <span
+                      class="shrink-0 font-display text-xs font-bold {!isMatch ? 'opacity-40' : ''}"
+                      style={s.grade && s.grade !== "?"
+                        ? `color: ${gradeColor(s.grade)}`
+                        : undefined}
+                      data-riven-stat-grade={s.grade && s.grade !== "?" ? s.grade : undefined}
+                    >
+                      {s.grade && s.grade !== "?" ? s.grade : ""}
+                    </span>
                   {/each}
                 </div>
-                <div class="flex items-center justify-between mt-0.5">
+                <div class="flex items-center justify-between mt-auto pt-0.5">
                   <span class="text-xs text-text-muted">{listing.seller}</span>
                   <button
                     class="font-display text-xs font-bold py-0.5 px-1.5 rounded border border-border bg-bg-raised text-accent-bright cursor-pointer uppercase tracking-[0.03em] transition-all duration-150 hover:bg-accent-bright hover:text-bg-base hover:border-accent-bright"

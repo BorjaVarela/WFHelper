@@ -1365,6 +1365,7 @@
   "rivens.finder.anyPositive": "아무 양옵",
   "rivens.finder.bestNegatives": "추천 음옵",
   "rivens.finder.bestPositives": "추천 양옵",
+  "rivens.finder.excludeAuctions": "경매 제외",
   "rivens.finder.hideOnePlat": "1플 등록 숨기기",
   "rivens.finder.minPercent": "최소 %",
   "rivens.finder.noAuctions": "경매가 없습니다",

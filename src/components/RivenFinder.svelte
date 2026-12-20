@@ -57,6 +57,7 @@
   let minSimilarity = $state("");
   let onlineIngameOnly = $state(true);
   let hideOnePlat = $state(false);
+  let excludeAuctions = $state(false);
 
   let attrSlots: AttrSlot[] = $state([
     { positive: true, selectedStat: "", required: false },
@@ -136,6 +137,7 @@
       if (!matchesRivenPolarity(r.polarity, selectedPolarity)) continue;
       if (onlineIngameOnly && !isActiveOrderStatus(r.sellerStatus)) continue;
       if (hideOnePlat && price <= 1) continue;
+      if (excludeAuctions && r.isDirectSell === false) continue;
 
       const listingPosSlugs = new Set(r.stats.filter((s) => s.positive).map((s) => s.urlName));
       const listingNegSlugs = new Set(r.stats.filter((s) => !s.positive).map((s) => s.urlName));
@@ -488,6 +490,12 @@
             <input type="checkbox" bind:checked={hideOnePlat} />
             <span>{$tr("rivens.finder.hideOnePlat")}</span>
           </label>
+          <label
+            class="flex items-center gap-1.5 font-display text-xs text-text-secondary cursor-pointer select-none"
+          >
+            <input type="checkbox" bind:checked={excludeAuctions} />
+            <span>{$tr("rivens.finder.excludeAuctions")}</span>
+          </label>
         </div>
       </div>
     </div>
@@ -523,7 +531,7 @@
     >
   </div>
   <div
-    class="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-2.5 max-h-[600px] overflow-y-auto"
+    class="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-2.5 max-h-[600px] overflow-y-auto"
   >
     {#each filteredResults as { listing, similarity }}
       {@const whisper = rivenListingWhisper(listing, selectedWeapon)}

@@ -1437,6 +1437,7 @@
   "rivens.finder.anyPositive": "任意正属性",
   "rivens.finder.bestNegatives": "最佳负属性",
   "rivens.finder.bestPositives": "最佳正属性",
+  "rivens.finder.excludeAuctions": "排除拍卖",
   "rivens.finder.hideOnePlat": "隐藏 1 白金的挂单",
   "rivens.finder.minPercent": "最低 %",
   "rivens.finder.noAuctions": "未找到拍卖",

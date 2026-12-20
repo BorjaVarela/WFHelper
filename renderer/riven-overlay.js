@@ -79,6 +79,26 @@ function buildGradeBadge(grade, large) {
   return badge;
 }
 
+/** Map a letter grade string to its themed CSS color variable. */
+function listingGradeColor(grade) {
+  switch (String(grade || "").charAt(0)) {
+    case "S":
+      return "var(--grade-s, #4ade80)";
+    case "A":
+      return "var(--grade-a, #6aab7a)";
+    case "B":
+      return "var(--grade-b, #facc15)";
+    case "C":
+      return "var(--grade-c, #f97316)";
+    case "D":
+      return "var(--grade-d, #f97316)";
+    case "F":
+      return "var(--grade-f, #ef4444)";
+    default:
+      return "var(--grade-default, var(--text-dim))";
+  }
+}
+
 /** Map roll float (0-1) to a colour for the progress bar. */
 function rollBarColor(rollFloat) {
   if (rollFloat >= 0.85) return "var(--ok)";
@@ -414,7 +434,10 @@ function renderSimilarListings(listings) {
     enriched.push({ item: shownListings[i], pct: sim.pct, matchedNames: sim.matchedNames });
   }
   enriched.sort(function (a, b) {
-    return b.pct - a.pct;
+    if (b.pct !== a.pct) return b.pct - a.pct;
+    var pa = a.item.buyoutPrice ?? a.item.startingPrice ?? a.item.platinum ?? 0;
+    var pb = b.item.buyoutPrice ?? b.item.startingPrice ?? b.item.platinum ?? 0;
+    return pa - pb;
   });
 
   for (var k = 0; k < enriched.length; k++) {
@@ -485,6 +508,14 @@ function renderSimilarListings(listings) {
         statName.className = "listing-stat-name";
         statName.textContent = abbreviateStat(s.name);
         line.append(statValue, statName);
+        if (s.grade && s.grade !== "?") {
+          const statGrade = document.createElement("span");
+          statGrade.className = "listing-stat-grade";
+          statGrade.textContent = s.grade;
+          statGrade.style.color = listingGradeColor(s.grade);
+          statGrade.setAttribute("data-riven-stat-grade", s.grade);
+          line.appendChild(statGrade);
+        }
         statsCol.appendChild(line);
       }
       card.appendChild(statsCol);

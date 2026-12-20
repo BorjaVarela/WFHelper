@@ -1331,6 +1331,7 @@
   "rivens.finder.anyPositive": "Cualquier positivo",
   "rivens.finder.bestNegatives": "Mejores negativos",
   "rivens.finder.bestPositives": "Mejores positivos",
+  "rivens.finder.excludeAuctions": "Excluir subastas",
   "rivens.finder.hideOnePlat": "Ocultar anuncios de 1p",
   "rivens.finder.minPercent": "Mín. %",
   "rivens.finder.noAuctions": "No se encontraron subastas",

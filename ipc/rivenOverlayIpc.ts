@@ -414,6 +414,39 @@ function sendGradedInitialStats(): void {
 
 const SIMILAR_LISTING_COUNT = 30;
 
+function gradeSimilarPool<
+  T extends {
+    stats?: { urlName: string; name: string; value: number; positive: boolean; grade?: string }[];
+    modRank?: number;
+  },
+>(listings: T[], weaponName: string): T[] {
+  if (typeof rivenGrading.gradeWfmContract !== "function") return listings;
+  return listings.map((listing) => {
+    if (!Array.isArray(listing.stats) || listing.stats.length === 0) return listing;
+    try {
+      const graded = rivenGrading.gradeWfmContract({
+        weaponName,
+        modRank: listing.modRank ?? null,
+        stats: listing.stats.map((s) => ({
+          name: s.urlName,
+          positive: s.positive,
+          value: s.value,
+        })),
+      });
+      if (!graded) return listing;
+      return {
+        ...listing,
+        stats: listing.stats.map((s, idx) => {
+          const grade = graded.stats[idx]?.grade;
+          return grade ? { ...s, grade } : s;
+        }),
+      };
+    } catch {
+      return listing;
+    }
+  });
+}
+
 function sendWeaponEnrichment(): void {
   if (!_rivenWeaponName || _rivenWeaponName === "Riven") return;
 
@@ -441,7 +474,7 @@ function sendWeaponEnrichment(): void {
       // The panel shows 30 and may hide bidding auctions, so it gets both views.
       // An empty pool is sent too: it is the real "no listings" answer and clears an earlier notice.
       const pool = wfmRivenSearch.similarListingPool(result.listings, SIMILAR_LISTING_COUNT);
-      sendToRivenWindows(RIVEN_SIMILAR_LISTINGS, pool);
+      sendToRivenWindows(RIVEN_SIMILAR_LISTINGS, gradeSimilarPool(pool, startedWeapon));
     })
     .catch((err) => {
       log.warn("[WfmRivenSearch] search failed:", String(err));

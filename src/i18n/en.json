@@ -1449,6 +1449,7 @@
   "rivens.finder.anyPositive": "Any positive",
   "rivens.finder.bestNegatives": "Best Negatives",
   "rivens.finder.bestPositives": "Best Positives",
+  "rivens.finder.excludeAuctions": "Exclude auctions",
   "rivens.finder.hideOnePlat": "Hide 1p listings",
   "rivens.finder.minPercent": "Min %",
   "rivens.finder.noAuctions": "No auctions found",
