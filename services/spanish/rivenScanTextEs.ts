@@ -103,6 +103,11 @@ const SINGLE_ES_RULES: ReadonlyArray<[RegExp, string]> = Object.freeze(
 // Wrapped Spanish stat lines split frequently; allow 1-2 leading noise chars on
 // the continuation line (e.g. PaddleOCR reading "critica" as "Mcritica").
 const SPANISH_WRAP_JOINS: ReadonlyArray<[RegExp, string]> = Object.freeze([
+  // A stat line ending in " de" continues on the next line (noise-tolerant).
+  [
+    /(^|\n)([ \t]*[+\-\u2013<\u2039x]?\s*\d[^\n]*\sde)[ \t]*\n+[ \t]*[^a-z\n+\-\u2013\d%]{0,2}(?:de\s+)?(?=[a-z])/gi,
+    "$1$2 ",
+  ],
   [
     /\b(dan[o0]\s+a\s+los)\s*\n+\s*[^a-z\n]{0,2}(infestad[o0]s|grineer|corpus|orok[il1]n)\b/gi,
     "$1 $2",
@@ -200,6 +205,19 @@ const SPANISH_QUALIFIER_PATTERNS: ReadonlyArray<RegExp> = Object.freeze([
 const SPANISH_HINT_RE =
   /\b(?:dan[o0]|probab[il1]{2,3}dad|veloc[il1]dad|cadencia|capacidad|recarga|cargador|durac[il1]on|munic[il1]on|mult[il1]disparo|electr[il1]cidad|perforac[il1]on|atravesar|cortante|impacto|alcance|toxina|calor|frio|eficiencia|rematar|deslizante|retroceso|infestad[o0]s|bloqueo|enfunda|de\s+zoom|de\s+combo|para\s+(?:arcos|ataques))\b/i;
 
+// OCR swaps 0/o inside label words ("zo00om", "zo0m"). Applies only to the label
+// after the numeric value; a run of o/0 containing a 0 collapses to "o" (single)
+// or "oo" (several), so the value is never touched.
+function fixOcrZeroInLabel(text: string): string {
+  return text.replace(
+    /^([ \t]*(?:[+\-\u2013<\u2039]|x\s*)?\s*\d[\d.,]*\s*%?)(.*)$/gim,
+    (_m, value: string, label: string) =>
+      value +
+      label
+        .replace(/(?<=[a-z])[o0]*0[o0]*(?=[a-z])/gi, (run) => (run.length === 1 ? "o" : "oo")),
+  );
+}
+
 function foldSpanishDiacritics(text: string): string {
   if (!SPANISH_DIACRITIC_RE.test(text)) return text;
   return text.normalize("NFD").replace(/\p{M}/gu, "");
@@ -212,7 +230,8 @@ export function isSpanishQualifierLine(line: string): boolean {
 
 /** Translates Spanish riven OCR text into canonical English stat phrases. */
 export function translateSpanishRivenText(raw: string): string {
-  const folded = foldSpanishDiacritics(raw);
+  // "deestado": OCR dropped the space inside a wrapped tail.
+  const folded = fixOcrZeroInLabel(foldSpanishDiacritics(raw)).replace(/\bde(?=estado\b)/gi, "de ");
   if (!SPANISH_HINT_RE.test(folded)) return raw;
 
   let text = folded;

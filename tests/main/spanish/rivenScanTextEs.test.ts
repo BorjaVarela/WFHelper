@@ -191,3 +191,64 @@ describe("parseRivenStats (Spanish Warframe OCR)", () => {
     expect(looksLikeWholeStatLine("x2 para ataques pesados)")).toBe(false);
   });
 });
+
+describe("parseRivenStats (Spanish, wrapped label with lost space)", () => {
+  it("joins 'de probabilidad' + 'deestado' and reads 'de w calor'", () => {
+    const raw = [
+      "Tenora Hexapha",
+      "+110.4% de probabilidad",
+      "deestado",
+      "+102.2% de w calor",
+    ].join("\n");
+    const stats = parseRivenStats(raw, { droppedLines: [] });
+    expect(stats).toEqual([
+      { name: "Status Chance", positive: true, value: 110.4 },
+      { name: "Heat", positive: true, value: 102.2 },
+    ]);
+  });
+});
+
+describe("parseRivenStats (Spanish, Tenora Heraada OCR noise)", () => {
+  const expected = [
+    { name: "Damage to Infested", positive: true, value: 1.63, multiplier: true },
+    { name: "Zoom", positive: true, value: 90.3 },
+    { name: "Status Duration", positive: false, value: 65.3 },
+  ];
+
+  it.each([["zo00om"], ["zo0m"]])("reads '%s' as zoom", (zoom) => {
+    const raw = [
+      "Tenora Heraada",
+      "x1.63 de daño a los infestados",
+      `+90.3% de ${zoom}`,
+      "-65.3% de duración de estado",
+    ].join("\n");
+    expect(parseRivenStats(raw, { droppedLines: [] })).toEqual(expected);
+  });
+
+  it.each([["estado"], ["deestado"], ["*estado"], ["0 estado"]])(
+    "joins 'duracion de' + '%s'",
+    (tail) => {
+      const raw = [
+        "Tenora Heraada",
+        "x1.63 de daño a los infestados",
+        "+90.3% de zoom",
+        "-65.3% de duracion de",
+        tail,
+      ].join("\n");
+      expect(parseRivenStats(raw, { droppedLines: [] })).toEqual(expected);
+    },
+  );
+
+  it("parses retroceso, duración de estado and iconed perforación", () => {
+    const raw = [
+      "-137.4% retroceso",
+      "+161.7% de duración de estado",
+      "-100.6% de * perforación",
+    ].join("\n");
+    expect(parseRivenStats(raw, { droppedLines: [] })).toEqual([
+      { name: "Weapon Recoil", positive: true, displayPositive: false, value: 137.4 },
+      { name: "Status Duration", positive: true, value: 161.7 },
+      { name: "Puncture", positive: false, value: 100.6 },
+    ]);
+  });
+});
