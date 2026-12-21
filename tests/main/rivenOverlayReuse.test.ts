@@ -445,7 +445,9 @@ describe("similar listings reach the riven panels", () => {
 
     await detectWeapon();
 
-    await vi.waitFor(() => expect(sent()).toContainEqual([RIVEN_SIMILAR_UNAVAILABLE]));
+    await vi.waitFor(() =>
+      expect(sent()).toContainEqual([RIVEN_SIMILAR_UNAVAILABLE, { reason: "clearance-empty" }]),
+    );
     expect(sent().some(([channel]) => channel === RIVEN_SIMILAR_LISTINGS)).toBe(false);
   });
 

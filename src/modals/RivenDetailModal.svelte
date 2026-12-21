@@ -8,6 +8,7 @@
   import DetailModalBase from "./DetailModalBase.svelte";
   import RivenPolarityIcon from "../components/RivenPolarityIcon.svelte";
   import WfmRivenUnavailable from "../components/WfmRivenUnavailable.svelte";
+  import type { WfmRivenUnavailableDetail } from "../../config/shared/wfmUnavailable.js";
   import type { WfmContract } from "../types/market.js";
   import {
     canonicalRivenStatName,
@@ -44,6 +45,7 @@
   let loadingListings = $state(true);
   /** Set when warframe.market did not really answer; the list is then not "empty". */
   let unavailableUrl = $state<string | null>(null);
+  let unavailableDetail = $state<WfmRivenUnavailableDetail | null>(null);
 
   let listingType = $state<"direct" | "auction">("direct");
   let listingVisibility = $state<"public" | "private">("public");
@@ -114,6 +116,15 @@
         if (disposed) return;
         if (result.status === "unavailable") {
           unavailableUrl = result.marketUrl;
+          unavailableDetail = result.reason
+            ? {
+                reason: result.reason,
+                ...(result.httpStatus !== undefined ? { httpStatus: result.httpStatus } : {}),
+                ...(result.retryAfterSec !== undefined
+                  ? { retryAfterSec: result.retryAfterSec }
+                  : {}),
+              }
+            : null;
           return;
         }
         const listings = result.listings;
@@ -543,7 +554,12 @@
             {$tr("rivens.detail.searchingAuctions")}
           </div>
         {:else if unavailableUrl}
-          <WfmRivenUnavailable marketUrl={unavailableUrl} />
+          <WfmRivenUnavailable
+            marketUrl={unavailableUrl}
+            reason={unavailableDetail?.reason}
+            httpStatus={unavailableDetail?.httpStatus}
+            retryAfterSec={unavailableDetail?.retryAfterSec}
+          />
         {:else if shownListings.length === 0}
           <div class="text-sm text-text-muted text-center py-4" data-similar-empty>
             {$tr("rivens.detail.noSimilarFound")}

@@ -16,6 +16,7 @@ let _pendingBestAttrs = null;
 let _pendingListings = null;
 /** WFM did not really answer the search: say so instead of showing an empty list. */
 let _similarUnavailable = false;
+let _similarUnavailableDetail = null;
 let _showAuctions = true;
 
 // Every panel string is rebuilt from this state, so a language change needs no rescan.
@@ -205,7 +206,7 @@ function renderStats(stats) {
 
   // Flush any buffered enrichment now that we have stats
   if (_pendingBestAttrs) renderBestAttributes(_pendingBestAttrs);
-  if (_similarUnavailable) renderSimilarUnavailable();
+  if (_similarUnavailable) renderSimilarUnavailable(_similarUnavailableDetail);
   else if (_pendingListings) renderSimilarListings(_pendingListings);
 }
 
@@ -380,21 +381,83 @@ function refreshBestAttributeHighlights() {
   }
 }
 
-function renderSimilarUnavailable() {
+function unavailableCopy(detail) {
+  const reason = detail && typeof detail === "object" ? detail.reason : undefined;
+  switch (reason) {
+    case "rate-limited":
+      return {
+        title:
+          typeof detail.retryAfterSec === "number"
+            ? t("rivens.wfmUnavailable.rateLimited", { seconds: detail.retryAfterSec })
+            : t("rivens.wfmUnavailable.rateLimitedNoWait"),
+        hint: t("rivens.wfmUnavailable.rateLimitedHint"),
+      };
+    case "queue-full":
+      return {
+        title: t("rivens.wfmUnavailable.queueFull"),
+        hint: t("rivens.wfmUnavailable.queueFullHint"),
+      };
+    case "challenge":
+      return {
+        title: t("rivens.wfmUnavailable.challenge"),
+        hint: t("rivens.wfmUnavailable.challengeHint"),
+      };
+    case "clearance-empty":
+      return {
+        title: t("rivens.wfmUnavailable.clearanceEmpty"),
+        hint: t("rivens.wfmUnavailable.clearanceEmptyHint"),
+      };
+    case "timeout":
+      return {
+        title: t("rivens.wfmUnavailable.timeout"),
+        hint: t("rivens.wfmUnavailable.timeoutHint"),
+      };
+    case "refused":
+      return {
+        title:
+          typeof detail.httpStatus === "number"
+            ? t("rivens.wfmUnavailable.refused", { status: detail.httpStatus })
+            : t("rivens.wfmUnavailable.refusedGeneric"),
+        hint: t("rivens.wfmUnavailable.refusedHint"),
+      };
+    case "server-error":
+      return {
+        title:
+          typeof detail.httpStatus === "number"
+            ? t("rivens.wfmUnavailable.serverError", { status: detail.httpStatus })
+            : t("rivens.wfmUnavailable.serverErrorGeneric"),
+        hint: t("rivens.wfmUnavailable.serverErrorHint"),
+      };
+    case "failed":
+      return {
+        title: t("rivens.wfmUnavailable.failed"),
+        hint: t("rivens.wfmUnavailable.failedHint"),
+      };
+    default:
+      return {
+        title: t("rivens.wfmUnavailableTitle"),
+        hint: t("rivens.wfmUnavailableHint"),
+      };
+  }
+}
+
+function renderSimilarUnavailable(detail) {
   _similarUnavailable = true;
+  _similarUnavailableDetail = detail || null;
   _pendingListings = null;
   if (!_hasDisplayedStats) return;
   const wrapper = el("similar-listings");
   const list = el("similar-list");
   if (!wrapper || !list) return;
   list.innerHTML = "";
+  const copy = unavailableCopy(_similarUnavailableDetail);
   // One note, two lines: the title, then the hint as a block child with a small gap.
   const note = document.createElement("div");
   note.className = "listing-empty";
-  note.appendChild(document.createTextNode(t("rivens.wfmUnavailableTitle")));
+  note.appendChild(document.createTextNode(copy.title));
   const hint = document.createElement("span");
   hint.className = "listing-empty-hint";
-  hint.textContent = t("rivens.wfmUnavailableHint");
+  hint.textContent = copy.hint;
   note.appendChild(hint);
   list.appendChild(note);
   wrapper.classList.remove("is-hidden");
@@ -402,6 +465,7 @@ function renderSimilarUnavailable() {
 
 function renderSimilarListings(listings) {
   _similarUnavailable = false;
+  _similarUnavailableDetail = null;
   _pendingListings = listings;
 
   // Don't render if panel has no stats yet (right panel before first roll)
@@ -918,7 +982,7 @@ document.addEventListener("DOMContentLoaded", () => {
   window.rivenOverlay.onGradingRoll((payload) => onGradingRoll(payload));
   window.rivenOverlay.onBestAttributes((attrs) => renderBestAttributes(attrs));
   window.rivenOverlay.onSimilarListings((listings) => renderSimilarListings(listings));
-  window.rivenOverlay.onSimilarUnavailable(() => renderSimilarUnavailable());
+  window.rivenOverlay.onSimilarUnavailable((detail) => renderSimilarUnavailable(detail));
   window.rivenOverlay.onSimilarAuctions((shown) => setShowAuctions(shown));
 
   window.overlayI18n.onApply(renderDynamicText);

@@ -468,7 +468,11 @@ function sendWeaponEnrichment(): void {
       if (_rivenSessionToken !== startedSession || _rivenWeaponName !== startedWeapon) return;
       // The search logs why it is unavailable; the panel only needs to say so.
       if (result.status !== "ok") {
-        sendToRivenWindows(RIVEN_SIMILAR_UNAVAILABLE);
+        sendToRivenWindows(RIVEN_SIMILAR_UNAVAILABLE, {
+          reason: result.reason,
+          ...(result.httpStatus !== undefined ? { httpStatus: result.httpStatus } : {}),
+          ...(result.retryAfterSec !== undefined ? { retryAfterSec: result.retryAfterSec } : {}),
+        });
         return;
       }
       // The panel shows 30 and may hide bidding auctions, so it gets both views.
