@@ -56,11 +56,12 @@ const t = window.overlayI18n.t;
 
 function setOverlayInteractiveMode(interactive) {
   overlayInteractiveMode = !!interactive;
+  document.documentElement.classList.toggle("is-overlay-interactive", overlayInteractiveMode);
   const closeButton = document.getElementById("btn-close");
   if (!closeButton) return;
   closeButton.classList.toggle("is-hidden", !overlayInteractiveMode);
   if (!overlayInteractiveMode) {
-    document.documentElement.classList.remove("is-overlay-dragging");
+    document.documentElement.classList.remove("is-overlay-dragging", "is-overlay-resizing");
   }
 }
 
@@ -1092,6 +1093,9 @@ document.addEventListener("DOMContentLoaded", () => {
       window.overlay.moveBy(dx, dy);
       markOverlayMoved();
     },
+    resizeBy: (dx, dy) => window.overlay.resizeBy(dx, dy),
+    // The reward window fits its height to the cards; the planner is free-form.
+    resizeWidthOnly: !planner,
   });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {

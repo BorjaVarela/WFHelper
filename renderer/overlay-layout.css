@@ -54,3 +54,43 @@
 .scan-spinner[data-reward-field] {
   transform-origin: center;
 }
+
+#overlay-resize-grip {
+  display: none;
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  width: 22px;
+  height: 22px;
+  cursor: nwse-resize;
+  touch-action: none;
+  z-index: 10;
+  background: linear-gradient(
+    135deg,
+    transparent 0 55%,
+    var(--text-dim, var(--text-muted, #5a6a82)) 55% 62%,
+    transparent 62% 72%,
+    var(--text-dim, var(--text-muted, #5a6a82)) 72% 79%,
+    transparent 79%
+  );
+  opacity: 0.7;
+}
+
+html.is-overlay-interactive #overlay-resize-grip {
+  display: block;
+}
+
+#overlay-resize-grip.is-width-only {
+  cursor: ew-resize;
+}
+
+.is-overlay-resizing,
+.is-overlay-resizing * {
+  cursor: nwse-resize !important;
+  user-select: none;
+}
+
+html.is-overlay-resizing-x,
+html.is-overlay-resizing-x * {
+  cursor: ew-resize !important;
+}

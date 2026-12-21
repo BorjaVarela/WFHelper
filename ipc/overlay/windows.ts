@@ -176,20 +176,43 @@ export function moveWindowBy(win: MovableWindow, dx: number, dy: number): void {
   win.setPosition(x + dx, y + dy, false);
 }
 
-const layerMovers = new Map<number, (dx: number, dy: number) => void>();
+const overlayMovers = new Map<number, (dx: number, dy: number) => void>();
 
-/** A layer surface has no window position to write, so its controller re-anchors instead. */
+/** A layer surface has no window position to write, and an X11 window grows by a
+ *  frame inset on every setPosition, so the controller moves those itself. */
 export function moveOverlayWindowBy(
   win: MovableWindow & { webContents?: { id: number } },
   dx: number,
   dy: number,
 ): void {
-  const mover = win.webContents ? layerMovers.get(win.webContents.id) : undefined;
+  const mover = win.webContents ? overlayMovers.get(win.webContents.id) : undefined;
   if (mover) {
     mover(dx, dy);
     return;
   }
   moveWindowBy(win, dx, dy);
+}
+
+const overlayResizers = new Map<number, (dx: number, dy: number) => void>();
+
+/** Frameless transparent windows get no resize border on Linux, so the renderer
+ *  sends grip deltas. Windows keep the native border and resize by setSize. */
+export function resizeOverlayWindowBy(
+  win: MovableWindow & {
+    webContents?: { id: number };
+    getSize?: () => number[];
+    setSize?: (w: number, h: number, animate?: boolean) => void;
+  },
+  dx: number,
+  dy: number,
+): void {
+  const resizer = win.webContents ? overlayResizers.get(win.webContents.id) : undefined;
+  if (resizer) {
+    resizer(dx, dy);
+    return;
+  }
+  const size = win.getSize?.();
+  if (size) win.setSize?.(Math.max(1, size[0] + dx), Math.max(1, size[1] + dy), false);
 }
 
 export function createOverlayWindowBoundsChangeHandler(
@@ -476,6 +499,91 @@ export function createOverlayWindowsController(options: OverlayWindowsController
     layer?.applyGeometry();
   }
 
+  // X11 widens the frame on every setPosition, and re-reading getBounds feeds the
+  // growth back in, so the size written is the one the overlay is meant to have.
+  function moveX11OverlayBy(dx: number, dy: number): void {
+    const overlayWindow = readOverlayWindow();
+    if (!overlayWindow || overlayWindow.isDestroyed()) return;
+    flushPendingBoundsSave(overlayWindow);
+    const { x, y } = overlayWindow.getBounds();
+    const { width, height } = getOverlayBoundsForActiveDisplay(lastOverlayAnchorMeta);
+    setSelfRequestedBounds(overlayWindow, { x: x + dx, y: y + dy, width, height });
+  }
+
+  // The size asked for, in device px, until it is saved. Re-reading getBounds would
+  // feed the 2 px XWayland adds on each setBounds back into the next resize.
+  let resizeTarget: { width: number; height: number } | null = null;
+  let resizeTargetTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function clampResize(
+    base: { width: number; height: number },
+    dx: number,
+    dy: number,
+    origin: { x: number; y: number },
+    area: { x: number; y: number; width: number; height: number },
+  ): { width: number; height: number } {
+    const maxWidth = Math.max(resizeMinWidth, area.x + area.width - origin.x);
+    const maxHeight = Math.max(resizeMinHeight, area.y + area.height - origin.y);
+    return {
+      width: Math.round(clampNumber(base.width + dx, resizeMinWidth, maxWidth, base.width)),
+      height: Math.round(clampNumber(base.height + dy, resizeMinHeight, maxHeight, base.height)),
+    };
+  }
+
+  function saveResizeTarget(overlayWindow: import("electron").BrowserWindow): void {
+    if (resizeTargetTimer) clearTimeout(resizeTargetTimer);
+    resizeTargetTimer = null;
+    const target = resizeTarget;
+    resizeTarget = null;
+    if (!target || !windowStateKey || !onWindowBoundsChanged || overlayWindow.isDestroyed()) return;
+    const bounds = overlayWindow.getBounds();
+    const display = displayMatchingBounds(bounds);
+    const zoom = display
+      ? computeOverlayZoomFactor(display)
+      : getOverlayBoundsForActiveDisplay().zoomFactor;
+    onWindowBoundsChanged(windowStateKey, {
+      x: bounds.x,
+      y: bounds.y,
+      ...(display ? { displayId: String(display.id) } : {}),
+      width: target.width / zoom,
+      ...(fitHeight ? {} : { height: target.height / zoom }),
+    });
+  }
+
+  function resizeX11OverlayBy(dx: number, rawDy: number): void {
+    const dy = fitHeight ? 0 : rawDy;
+    const overlayWindow = readOverlayWindow();
+    if (!overlayWindow || overlayWindow.isDestroyed()) return;
+    if (!resizeTarget) {
+      flushPendingBoundsSave(overlayWindow);
+      const { width, height } = getOverlayBoundsForActiveDisplay(lastOverlayAnchorMeta);
+      resizeTarget = { width, height };
+    }
+    const { x, y, ...current } = overlayWindow.getBounds();
+    const area = (
+      displayMatchingBounds({ x, y, ...current }) || getDisplayForOverlay(lastOverlayAnchorMeta)
+    ).workArea;
+    resizeTarget = clampResize(resizeTarget, dx, dy, { x, y }, area);
+    setSelfRequestedBounds(overlayWindow, { x, y, ...resizeTarget });
+    if (resizeTargetTimer) clearTimeout(resizeTargetTimer);
+    resizeTargetTimer = setTimeout(() => saveResizeTarget(overlayWindow), 250);
+  }
+
+  function resizeLayerOverlayBy(dx: number, rawDy: number): void {
+    const dy = fitHeight ? 0 : rawDy;
+    if (!windowStateKey || !onWindowBoundsChanged) return;
+    const bounds = getOverlayBoundsForActiveDisplay(lastOverlayAnchorMeta);
+    const display = displayMatchingBounds(bounds) || getDisplayForOverlay(lastOverlayAnchorMeta);
+    const next = clampResize(bounds, dx, dy, bounds, display.workArea);
+    onWindowBoundsChanged(windowStateKey, {
+      x: bounds.x,
+      y: bounds.y,
+      width: next.width / bounds.zoomFactor,
+      ...(fitHeight ? {} : { height: next.height / bounds.zoomFactor }),
+    });
+    layer?.applyGeometry();
+  }
+
   function setSelfRequestedBounds(
     overlayWindow: import("electron").BrowserWindow,
     rect: { x: number; y: number; width: number; height: number },
@@ -509,6 +617,7 @@ export function createOverlayWindowsController(options: OverlayWindowsController
   }
 
   function flushPendingBoundsSave(overlayWindow: import("electron").BrowserWindow): void {
+    if (resizeTarget) saveResizeTarget(overlayWindow);
     if ((!moveSaveTimer && !resizeSaveTimer) || suppressMoveSave) return;
     saveCurrentWindowBounds(overlayWindow, resizeSaveTimer !== null);
     if (moveSaveTimer) clearTimeout(moveSaveTimer);
@@ -571,7 +680,13 @@ export function createOverlayWindowsController(options: OverlayWindowsController
     const bounds = overlayWindow.getBounds();
     const display = displayMatchingBounds(bounds);
     const displayId = display ? String(display.id) : null;
-    const zoom = saveSize ? overlayWindow.webContents.getZoomFactor() : 1;
+    // The zoom restore multiplies by, not the live one: it reads 1 until the
+    // renderer is ready, which would save device px as logical ones.
+    const zoom = saveSize
+      ? display
+        ? computeOverlayZoomFactor(display)
+        : getOverlayBoundsForActiveDisplay().zoomFactor
+      : 1;
     onWindowBoundsChanged(windowStateKey, {
       x: bounds.x,
       y: bounds.y,
@@ -869,11 +984,15 @@ export function createOverlayWindowsController(options: OverlayWindowsController
     layer?.hide();
     layer = nextLayer;
     layer?.attach(createdWindow, initialBounds.width, initialBounds.height);
-    if (nextLayer) {
-      const senderId = createdWindow.webContents.id;
-      layerMovers.set(senderId, moveLayerOverlayBy);
-      createdWindow.once("closed", () => layerMovers.delete(senderId));
-    }
+    const mover = nextLayer ? moveLayerOverlayBy : platform === "linux" ? moveX11OverlayBy : null;
+    const senderId = createdWindow.webContents.id;
+    if (mover) overlayMovers.set(senderId, mover);
+    const resizer = nextLayer
+      ? resizeLayerOverlayBy
+      : platform === "linux"
+        ? resizeX11OverlayBy
+        : null;
+    if (resizer) overlayResizers.set(senderId, resizer);
 
     rendererReady = false;
     logicalVisible = false;
@@ -919,6 +1038,8 @@ export function createOverlayWindowsController(options: OverlayWindowsController
       if (!raiseReassertPointless()) scheduleRaiseReassert(createdWindow);
     }
     createdWindow.on("closed", () => {
+      overlayMovers.delete(senderId);
+      overlayResizers.delete(senderId);
       // The interactive rebuild destroys and recreates within one tick, so a late
       // event must not tear down the replacement.
       if (readOverlayWindow() !== createdWindow) return;

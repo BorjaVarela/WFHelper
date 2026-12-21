@@ -100,5 +100,77 @@
     });
 
     window.addEventListener("blur", stopDragging);
+
+    // Frameless transparent windows get no resize border from the WM, so the
+    // corner grip sends deltas the way a drag does. CSS shows it only when interactive.
+    if (typeof options.resizeBy === "function") installResizeGrip(options);
   };
+
+  function installResizeGrip(options) {
+    const grip = document.createElement("div");
+    grip.id = "overlay-resize-grip";
+    grip.setAttribute("data-no-drag", "");
+    // A window whose height follows its content only changes width.
+    const widthOnly = options.resizeWidthOnly === true;
+    if (widthOnly) grip.classList.add("is-width-only");
+    document.body.appendChild(grip);
+
+    let pointerId = null;
+    let lastX = 0;
+    let lastY = 0;
+    let pendingDx = 0;
+    let pendingDy = 0;
+    let flushScheduled = false;
+
+    function flush() {
+      flushScheduled = false;
+      if (pendingDx === 0 && pendingDy === 0) return;
+      const dx = pendingDx;
+      const dy = pendingDy;
+      pendingDx = 0;
+      pendingDy = 0;
+      options.resizeBy(dx, dy);
+    }
+
+    function stop() {
+      if (pointerId === null) return;
+      pointerId = null;
+      pendingDx = 0;
+      pendingDy = 0;
+      document.documentElement.classList.remove("is-overlay-resizing", "is-overlay-resizing-x");
+    }
+
+    grip.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || !options.isInteractive()) return;
+      event.preventDefault();
+      pointerId = event.pointerId;
+      lastX = event.screenX;
+      lastY = event.screenY;
+      grip.setPointerCapture(event.pointerId);
+      document.documentElement.classList.add("is-overlay-resizing");
+      if (widthOnly) document.documentElement.classList.add("is-overlay-resizing-x");
+    });
+    grip.addEventListener("pointermove", (event) => {
+      if (event.pointerId !== pointerId) return;
+      if (!options.isInteractive() || (event.buttons & 1) === 0) {
+        stop();
+        return;
+      }
+      pendingDx += event.screenX - lastX;
+      if (!widthOnly) pendingDy += event.screenY - lastY;
+      lastX = event.screenX;
+      lastY = event.screenY;
+      if (!flushScheduled) {
+        flushScheduled = true;
+        requestAnimationFrame(flush);
+      }
+    });
+    grip.addEventListener("pointerup", (event) => {
+      if (event.pointerId !== pointerId) return;
+      flush();
+      stop();
+    });
+    grip.addEventListener("pointercancel", stop);
+    window.addEventListener("blur", stop);
+  }
 })();

@@ -186,6 +186,11 @@ body {
   background: var(--surface);
 }
 
+/* Keeps the details button clear of the corner resize grip. */
+html.is-overlay-interactive #footer {
+  padding-right: 28px;
+}
+
 #drag-hint {
   font-size: 0.7rem;
   color: var(--text-dim);

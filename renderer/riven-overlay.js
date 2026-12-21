@@ -49,6 +49,7 @@ function renderInteractionHint() {
 
 function setOverlayInteractiveMode(interactive) {
   _overlayInteractiveMode = !!interactive;
+  document.documentElement.classList.toggle("is-overlay-interactive", _overlayInteractiveMode);
   const closeButton = el("btn-close");
   if (closeButton) closeButton.classList.toggle("is-hidden", !_overlayInteractiveMode);
   const rescanButton = el("btn-rescan");
@@ -56,7 +57,7 @@ function setOverlayInteractiveMode(interactive) {
     rescanButton.classList.toggle("is-hidden", !_overlayInteractiveMode || !_isLeft);
   renderInteractionHint();
   if (!_overlayInteractiveMode) {
-    document.documentElement.classList.remove("is-overlay-dragging");
+    document.documentElement.classList.remove("is-overlay-dragging", "is-overlay-resizing");
   }
 }
 
@@ -874,6 +875,7 @@ document.addEventListener("DOMContentLoaded", () => {
   window.installOverlayDrag({
     isInteractive: () => _overlayInteractiveMode && !layoutEditor?.isEditing(),
     moveBy: (dx, dy) => window.rivenOverlay.moveBy(dx, dy),
+    resizeBy: (dx, dy) => window.rivenOverlay.resizeBy(dx, dy),
   });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {

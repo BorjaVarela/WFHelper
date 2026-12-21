@@ -157,9 +157,11 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
+  document.documentElement.classList.toggle("is-overlay-interactive", !preview);
   window.installOverlayDrag({
     isInteractive: () => !preview,
     moveBy: (dx, dy) => window.arbiSummary.moveBy(dx, dy),
+    resizeBy: (dx, dy) => window.arbiSummary.resizeBy(dx, dy),
   });
 
   window.arbiSummary.onData(onSummaryData);

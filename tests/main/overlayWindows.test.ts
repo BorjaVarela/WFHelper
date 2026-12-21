@@ -12,6 +12,7 @@ import {
   createOverlayWindowsController,
   moveOverlayWindowBy,
   moveWindowBy,
+  resizeOverlayWindowBy,
   resolveOverlayLogicalHeight,
 } from "../../ipc/overlay/windows";
 import type {
@@ -2435,5 +2436,380 @@ describe("window title", () => {
     probe.controller.createOverlayWindow();
 
     expect(probe.windows[0].setTitle).not.toHaveBeenCalled();
+  });
+});
+
+describe("saved size units", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("saves a resized window in logical px using the computed zoom, not the live one", () => {
+    vi.useFakeTimers();
+    // Short edge 2160 puts the base zoom at 1.3.
+    const display = {
+      id: 1,
+      bounds: { x: 0, y: 0, width: 3840, height: 2160 },
+      workArea: { x: 0, y: 0, width: 3840, height: 2160 },
+    };
+    const handlers = new Map<string, () => void>();
+    let granted = { x: 0, y: 0, width: 0, height: 0 };
+
+    class FakeSizedWindow {
+      webContents = {
+        id: 1,
+        on: vi.fn(),
+        once: vi.fn(),
+        send: vi.fn(),
+        setZoomFactor: vi.fn(),
+        // A navigation commit resets the zoom to 1 before the renderer is ready.
+        getZoomFactor: () => 1,
+        isLoadingMainFrame: () => false,
+        isCrashed: () => false,
+      };
+      showInactive() {}
+      isFocused() {
+        return false;
+      }
+      isFocusable() {
+        return false;
+      }
+      setFocusable() {}
+      setIgnoreMouseEvents() {}
+      loadFile() {
+        return Promise.resolve();
+      }
+      on(name: string, fn: () => void) {
+        handlers.set(name, fn);
+      }
+      setBounds() {}
+      setAspectRatio() {}
+      getBounds() {
+        return granted;
+      }
+      isDestroyed() {
+        return false;
+      }
+      isVisible() {
+        return false;
+      }
+    }
+
+    const saved: OverlaySavedWindowBounds[] = [];
+    const ctx = {
+      overlayWindow: null,
+      overlaySettings: {
+        overlayWindowBounds: {
+          rivenLeft: { x: 10, y: 10, displayId: "1", width: 1000, height: 800 },
+        },
+      } as unknown as OverlaySettings,
+      overlayInteractiveMode: true,
+    };
+    const controller = createOverlayWindowsController({
+      app: { getAppPath: () => "/app" } as unknown as typeof import("electron").app,
+      BrowserWindow: FakeSizedWindow as unknown as typeof import("electron").BrowserWindow,
+      screen: {
+        getPrimaryDisplay: () => display,
+        getAllDisplays: () => [display],
+        getCursorScreenPoint: () => ({ x: 100, y: 100 }),
+        getDisplayNearestPoint: () => display,
+        getDisplayMatching: () => display,
+      } as unknown as typeof import("electron").screen,
+      ctx,
+      log: { warn: () => {}, info: () => {} },
+      hardenBrowserWindowNavigation: () => {},
+      overlayWindowFile: "/app/riven-overlay.html",
+      windowWidth: 420,
+      windowHeight: 640,
+      platform: "linux",
+      isNativeWayland: () => false,
+      windowStateKey: "rivenLeft",
+      getOverlayInteractiveMode: () => true,
+      onWindowBoundsChanged: (_key, bounds) => saved.push(bounds),
+    });
+
+    controller.createOverlayWindow({ show: false });
+    vi.advanceTimersByTime(1);
+    controller.markRendererReady(1);
+    // The user drags the frame down to 1040x832 px while the live zoom reads 1.
+    granted = { x: 10, y: 10, width: 1040, height: 832 };
+    handlers.get("resize")?.();
+    vi.advanceTimersByTime(300);
+
+    expect(saved).toHaveLength(1);
+    expect(saved[0].width).toBeCloseTo(1040 / 1.3, 1);
+    expect(saved[0].height).toBeCloseTo(832 / 1.3, 1);
+  });
+});
+
+describe("moving an X11 overlay", () => {
+  it("keeps the saved size however many drags it takes", () => {
+    const display = {
+      id: 1,
+      bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+      workArea: { x: 0, y: 0, width: 1920, height: 1080 },
+    };
+    const state = { x: 100, y: 100, width: 420, height: 640 };
+    const created: unknown[] = [];
+
+    // Measured under XWayland: every setPosition widens the frame by 2 px, and
+    // setBounds lands 2 px wider than asked, once.
+    class FakeX11Window {
+      constructor() {
+        created.push(this);
+      }
+      webContents = {
+        id: 7,
+        on: vi.fn(),
+        once: vi.fn(),
+        send: vi.fn(),
+        setZoomFactor: vi.fn(),
+        isLoadingMainFrame: () => false,
+        isCrashed: () => false,
+      };
+      showInactive() {}
+      isFocused() {
+        return false;
+      }
+      isFocusable() {
+        return false;
+      }
+      setFocusable() {}
+      setIgnoreMouseEvents() {}
+      loadFile() {
+        return Promise.resolve();
+      }
+      on() {}
+      once() {}
+      setBounds(next: typeof state) {
+        Object.assign(state, next, { width: next.width + 2 });
+      }
+      setPosition(x: number, y: number) {
+        Object.assign(state, { x, y, width: state.width + 2 });
+      }
+      getBounds() {
+        return { ...state };
+      }
+      isDestroyed() {
+        return false;
+      }
+      isVisible() {
+        return false;
+      }
+    }
+
+    const controller = createOverlayWindowsController({
+      app: { getAppPath: () => "/app" } as unknown as typeof import("electron").app,
+      BrowserWindow: FakeX11Window as unknown as typeof import("electron").BrowserWindow,
+      screen: {
+        getPrimaryDisplay: () => display,
+        getAllDisplays: () => [display],
+        getCursorScreenPoint: () => ({ x: 100, y: 100 }),
+        getDisplayNearestPoint: () => display,
+        getDisplayMatching: () => display,
+      } as unknown as typeof import("electron").screen,
+      ctx: {
+        overlayWindow: null,
+        overlaySettings: {
+          overlayWindowBounds: {
+            rivenLeft: { x: 100, y: 100, displayId: "1", width: 420, height: 640 },
+          },
+        } as unknown as OverlaySettings,
+        overlayInteractiveMode: true,
+      },
+      log: { warn: () => {}, info: () => {} },
+      hardenBrowserWindowNavigation: () => {},
+      overlayWindowFile: "/app/riven-overlay.html",
+      windowWidth: 420,
+      windowHeight: 640,
+      platform: "linux",
+      isNativeWayland: () => false,
+      windowStateKey: "rivenLeft",
+      getOverlayInteractiveMode: () => true,
+      onWindowBoundsChanged: () => {},
+    });
+    controller.createOverlayWindow({ show: false });
+    const win = created[0] as never;
+
+    for (let tick = 0; tick < 30; tick += 1) moveOverlayWindowBy(win, 3, 2);
+
+    expect(state.width).toBeLessThanOrEqual(422);
+    expect(state.height).toBe(640);
+    expect(state.x).toBe(190);
+  });
+});
+
+describe("resizing an X11 overlay from inside the app", () => {
+  function setup(workArea = { x: 0, y: 0, width: 1920, height: 1080 }, fitHeight = false) {
+    const display = { id: 1, bounds: workArea, workArea };
+    const state = { x: 100, y: 100, width: 420, height: 640 };
+    const created: unknown[] = [];
+    const saved: OverlaySavedWindowBounds[] = [];
+    const zooms: number[] = [];
+
+    // Measured under XWayland: setBounds lands 2 px wider than asked.
+    class FakeX11Window {
+      constructor() {
+        created.push(this);
+      }
+      webContents = {
+        id: 8,
+        on: vi.fn(),
+        once: vi.fn(),
+        send: vi.fn(),
+        setZoomFactor: (z: number) => zooms.push(z),
+        isLoadingMainFrame: () => false,
+        isCrashed: () => false,
+      };
+      showInactive() {}
+      isFocused() {
+        return false;
+      }
+      isFocusable() {
+        return false;
+      }
+      setFocusable() {}
+      setIgnoreMouseEvents() {}
+      loadFile() {
+        return Promise.resolve();
+      }
+      on() {}
+      once() {}
+      setBounds(next: typeof state) {
+        Object.assign(state, next, { width: next.width + 2 });
+      }
+      setPosition(x: number, y: number) {
+        Object.assign(state, { x, y, width: state.width + 2 });
+      }
+      getBounds() {
+        return { ...state };
+      }
+      isDestroyed() {
+        return false;
+      }
+      isVisible() {
+        return false;
+      }
+    }
+
+    const ctx = {
+      overlayWindow: null,
+      overlaySettings: {
+        overlayWindowBounds: {
+          rivenLeft: { x: 100, y: 100, displayId: "1", width: 420, height: 640 },
+        },
+      } as unknown as OverlaySettings,
+      overlayInteractiveMode: true,
+    };
+    const controller = createOverlayWindowsController({
+      app: { getAppPath: () => "/app" } as unknown as typeof import("electron").app,
+      BrowserWindow: FakeX11Window as unknown as typeof import("electron").BrowserWindow,
+      screen: {
+        getPrimaryDisplay: () => display,
+        getAllDisplays: () => [display],
+        getCursorScreenPoint: () => ({ x: 100, y: 100 }),
+        getDisplayNearestPoint: () => display,
+        getDisplayMatching: () => display,
+      } as unknown as typeof import("electron").screen,
+      ctx,
+      log: { warn: () => {}, info: () => {} },
+      hardenBrowserWindowNavigation: () => {},
+      overlayWindowFile: "/app/riven-overlay.html",
+      windowWidth: 420,
+      windowHeight: 640,
+      platform: "linux",
+      isNativeWayland: () => false,
+      windowStateKey: "rivenLeft",
+      fitHeight,
+      getOverlayInteractiveMode: () => true,
+      onWindowBoundsChanged: (key, bounds) => {
+        saved.push(bounds);
+        ctx.overlaySettings.overlayWindowBounds = {
+          ...ctx.overlaySettings.overlayWindowBounds,
+          [key]: { ...ctx.overlaySettings.overlayWindowBounds?.[key], ...bounds },
+        };
+      },
+    });
+    controller.createOverlayWindow({ show: false });
+    return { win: created[0] as never, state, saved, zooms };
+  }
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("grows by the delta and saves the size in logical px", () => {
+    const { win, state, saved, zooms } = setup();
+    const zoom = zooms[zooms.length - 1] ?? 1;
+    const w0 = state.width;
+
+    resizeOverlayWindowBy(win, 60, 40);
+    vi.advanceTimersByTime(400);
+
+    expect(state.width).toBeGreaterThan(w0 + 55);
+    expect(state.height).toBe(Math.round(640 * zoom) + 40);
+    const last = saved[saved.length - 1];
+    expect(last.width).toBeCloseTo((Math.round(420 * zoom) + 60) / zoom, 0);
+    expect(last.height).toBeCloseTo((Math.round(640 * zoom) + 40) / zoom, 0);
+  });
+
+  it("fitHeight: a resize changes only the width and never the height", () => {
+    const { win, state, saved, zooms } = setup(undefined, true);
+    const zoom = zooms[zooms.length - 1] ?? 1;
+    const h0 = state.height;
+
+    resizeOverlayWindowBy(win, 60, 40);
+    vi.advanceTimersByTime(400);
+
+    expect(state.height).toBe(h0);
+    const last = saved[saved.length - 1];
+    expect(last.width).toBeCloseTo((Math.round(420 * zoom) + 60) / zoom, 0);
+    expect(last.height).toBeUndefined();
+  });
+
+  it("stops at the minimum size", () => {
+    const { win, saved, zooms } = setup();
+    const zoom = zooms[zooms.length - 1] ?? 1;
+
+    resizeOverlayWindowBy(win, -5000, -5000);
+    vi.advanceTimersByTime(400);
+
+    const last = saved[saved.length - 1];
+    expect(last.width).toBeCloseTo(240 / zoom, 0);
+    expect(last.height).toBeCloseTo(100 / zoom, 0);
+  });
+
+  it("stops at the work area edge", () => {
+    const { win, state } = setup();
+
+    resizeOverlayWindowBy(win, 5000, 5000);
+
+    expect(state.x + state.width).toBeLessThanOrEqual(1920 + 2);
+    expect(state.y + state.height).toBeLessThanOrEqual(1080);
+  });
+
+  it("does not accumulate the XWayland extra width across many resizes", () => {
+    const { win, state, saved, zooms } = setup();
+    const zoom = zooms[zooms.length - 1] ?? 1;
+    const w0 = Math.round(420 * zoom);
+
+    for (let tick = 0; tick < 30; tick += 1) resizeOverlayWindowBy(win, 2, 1);
+    vi.advanceTimersByTime(400);
+
+    expect(state.width).toBeLessThanOrEqual(w0 + 60 + 2);
+    expect(state.height).toBe(Math.round(640 * zoom) + 30);
+    const last = saved[saved.length - 1];
+    expect(last.width).toBeCloseTo((w0 + 60) / zoom, 0);
+  });
+
+  it("keeps the new size when the window is moved afterwards", () => {
+    const { win, state, zooms } = setup();
+    const zoom = zooms[zooms.length - 1] ?? 1;
+    const w0 = Math.round(420 * zoom);
+
+    resizeOverlayWindowBy(win, 80, 0);
+    for (let tick = 0; tick < 10; tick += 1) moveOverlayWindowBy(win, 3, 2);
+
+    expect(state.width).toBeLessThanOrEqual(w0 + 80 + 2);
+    expect(state.width).toBeGreaterThanOrEqual(w0 + 80);
   });
 });

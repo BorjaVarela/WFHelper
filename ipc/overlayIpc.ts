@@ -12,7 +12,7 @@ import { overlayMessages, setOverlayLocale } from "./overlayI18n";
 import { createTray, destroyTray, isTrayActive } from "./trayIpc";
 import { disposeAppHotkeys, overlayHotkeyBackend } from "./hotkeyRegistry";
 import { createOverlaySettingsController } from "./overlay/settings";
-import { moveOverlayWindowBy } from "./overlay/windows";
+import { moveOverlayWindowBy, resizeOverlayWindowBy } from "./overlay/windows";
 import { broadcastToRenderers } from "./popoutIpc";
 import { bountyJobTitle } from "../services/worldLabels";
 import { returnFocusToWarframe } from "./overlay/zOrder";
@@ -65,6 +65,7 @@ import {
   BOUNTY_ALERTS_UPDATED,
   OVERLAY_THEME_UPDATED,
   OVERLAY_DRAG_MOVE,
+  OVERLAY_RESIZE_BY,
   OVERLAY_READY,
   OVERLAY_PLACEMENT_LAYOUT,
   OVERLAY_SAVE_PLACEMENT,
@@ -357,7 +358,11 @@ function isRivenOverlayWindow(win: BrowserWindow | null): boolean {
   );
 }
 
-function moveInteractiveOverlayWindow(sender: WebContents, rawDelta: unknown): void {
+function moveInteractiveOverlayWindow(
+  sender: WebContents,
+  rawDelta: unknown,
+  apply: typeof moveOverlayWindowBy = moveOverlayWindowBy,
+): void {
   const win = BrowserWindow.fromWebContents(sender);
   if (!win || win.isDestroyed()) return;
 
@@ -376,7 +381,7 @@ function moveInteractiveOverlayWindow(sender: WebContents, rawDelta: unknown): v
   if (Math.abs(dx) > 1000 || Math.abs(dy) > 1000) return;
   if (dx === 0 && dy === 0) return;
 
-  moveOverlayWindowBy(win, dx, dy);
+  apply(win, dx, dy);
 }
 
 function register(): void {
@@ -452,6 +457,10 @@ function register(): void {
 
   onAuthorized(OVERLAY_DRAG_MOVE, assertOverlayRendererSender, (event, rawDelta: unknown) => {
     moveInteractiveOverlayWindow(event.sender, rawDelta);
+  });
+
+  onAuthorized(OVERLAY_RESIZE_BY, assertOverlayRendererSender, (event, rawDelta: unknown) => {
+    moveInteractiveOverlayWindow(event.sender, rawDelta, resizeOverlayWindowBy);
   });
 
   onAuthorized(OVERLAY_READY, assertOverlayRendererSender, (event) => {
